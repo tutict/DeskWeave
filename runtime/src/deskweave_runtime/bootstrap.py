@@ -23,8 +23,6 @@ from __future__ import annotations
 
 import logging
 
-from deskweave_contracts import DeskWeaveError
-
 from .artifacts import ensure_artifact_root
 from .runtime import Runtime
 
@@ -60,8 +58,12 @@ async def register_default_adapters(runtime: Runtime, *, logger: logging.Logger)
         await runtime.register_adapter(adapter, replace=True)
         try:
             await adapter.connect()
-        except DeskWeaveError as exc:
-            logger.warning("adapter %s is registered but unavailable: %s", adapter.adapter_id, exc)
+        except Exception as exc:
+            logger.warning(
+                "adapter %s is registered but unavailable: %s",
+                adapter.adapter_id,
+                type(exc).__name__,
+            )
         registered.append(adapter.adapter_id)
 
     # The ``bing`` source is served by the browser connector and needs no wiring.

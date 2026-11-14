@@ -27,6 +27,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from deskweave_contracts import CollectionRequest, DeskWeaveError
 from deskweave_runtime import Runtime
 
+from .attach import ControlApiRuntime
+
 __version__ = "0.0.1"
 
 INSTRUCTIONS = (
@@ -39,13 +41,11 @@ INSTRUCTIONS = (
 #: Declared argument names per tool. Empty frozenset = the tool takes no arguments.
 #: Keep this in sync with ``build_server``; a mismatch is caught by the tests.
 TOOL_ARGUMENTS: dict[str, frozenset[str]] = {
-    "runtime_health": frozenset(),
     "list_adapters": frozenset(),
     "list_capabilities": frozenset(),
     "list_tasks": frozenset(),
     "collect_reference_images": frozenset({"query", "limit", "source"}),
     "get_reference_task": frozenset({"task_id"}),
-    "cancel_reference_task": frozenset({"task_id"}),
 }
 
 
@@ -71,8 +71,30 @@ class StrictMCPServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def build_server(runtime: Runtime, *, name: str = "deskweave") -> MCPServer:
-    """Build an :class:`MCPServer` bound to ``runtime``."""
+class _GatewayRuntime:
+    """Small async backend shared by a local Runtime and an attached client."""
+
+    def __init__(self, runtime: Runtime | ControlApiRuntime) -> None:
+        self._runtime = runtime
+        if isinstance(runtime, ControlApiRuntime):
+            self.list_adapters = runtime.list_adapters
+            self.list_tasks = runtime.list_tasks
+            self.start_collection = runtime.start_collection
+            self.get_view = runtime.get_view
+        else:
+            self.list_adapters = runtime.list_adapters
+            self.list_tasks = runtime.workflow.list_tasks
+            self.start_collection = self._start_local_collection
+            self.get_view = runtime.references.get_view
+
+    async def _start_local_collection(self, request: CollectionRequest) -> Any:
+        assert isinstance(self._runtime, Runtime)
+        return await self._runtime.references.start_collection(request, owner_credential_id="agent")
+
+
+def build_server(runtime: Runtime | ControlApiRuntime, *, name: str = "deskweave") -> MCPServer:
+    """Build an :class:`MCPServer` bound to a local or attached backend."""
+    backend = _GatewayRuntime(runtime)
     server = StrictMCPServer(
         name=name,
         version=__version__,
@@ -81,19 +103,11 @@ def build_server(runtime: Runtime, *, name: str = "deskweave") -> MCPServer:
     )
 
     @server.tool(
-        name="runtime_health",
-        description="Return the real health of the DeskWeave runtime.",
-    )
-    async def runtime_health() -> str:
-        health = await runtime.health()
-        return health.model_dump_json()
-
-    @server.tool(
         name="list_adapters",
         description="List registered adapter descriptors.",
     )
     async def list_adapters() -> str:
-        descriptors = await runtime.list_adapters()
+        descriptors = await backend.list_adapters()
         return json.dumps([descriptor.model_dump(mode="json") for descriptor in descriptors])
 
     @server.tool(
@@ -101,7 +115,7 @@ def build_server(runtime: Runtime, *, name: str = "deskweave") -> MCPServer:
         description="List every capability offered by registered adapters.",
     )
     async def list_capabilities() -> str:
-        descriptors = await runtime.list_adapters()
+        descriptors = await backend.list_adapters()
         capabilities = [
             {"adapter_id": descriptor.adapter_id, **capability.model_dump(mode="json")}
             for descriptor in descriptors
@@ -114,7 +128,7 @@ def build_server(runtime: Runtime, *, name: str = "deskweave") -> MCPServer:
         description="List persisted workflow tasks.",
     )
     async def list_tasks() -> str:
-        tasks = await runtime.workflow.list_tasks()
+        tasks = await backend.list_tasks()
         return json.dumps([task.model_dump(mode="json") for task in tasks])
 
     @server.tool(
@@ -134,7 +148,7 @@ def build_server(runtime: Runtime, *, name: str = "deskweave") -> MCPServer:
             {"query": query, "limit": limit, **({"source": source} if source else {})}
         )
         try:
-            task = await runtime.references.start_collection(request)
+            task = await backend.start_collection(request)
         except DeskWeaveError as exc:
             return _failure(exc)
         return json.dumps(
@@ -161,19 +175,7 @@ def build_server(runtime: Runtime, *, name: str = "deskweave") -> MCPServer:
     )
     async def get_reference_task(task_id: str) -> str:
         try:
-            view = await runtime.references.get_view(task_id)
-        except DeskWeaveError as exc:
-            return _failure(exc)
-        return json.dumps(_view_payload(view))
-
-    @server.tool(
-        name="cancel_reference_task",
-        description="Cancel a reference task that has not finished yet.",
-    )
-    async def cancel_reference_task(task_id: str) -> str:
-        try:
-            await runtime.references.cancel(task_id)
-            view = await runtime.references.get_view(task_id)
+            view = await backend.get_view(task_id)
         except DeskWeaveError as exc:
             return _failure(exc)
         return json.dumps(_view_payload(view))

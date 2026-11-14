@@ -130,7 +130,12 @@ class ReferenceService:
             )
         return adapter_id
 
-    async def start_collection(self, request: CollectionRequest) -> TaskRecord:
+    async def start_collection(
+        self,
+        request: CollectionRequest,
+        *,
+        owner_credential_id: str | None = None,
+    ) -> TaskRecord:
         """Create a task and start collecting in the background.
 
         Returns as soon as the task exists; the caller (MCP or UI) polls
@@ -142,7 +147,9 @@ class ReferenceService:
 
         run = await self._workflow.start_run(WORKFLOW_NAME)
         task = await self._workflow.create_task(
-            run.run_id, f"Collect reference images: {request.query}"
+            run.run_id,
+            f"Collect reference images: {request.query}",
+            owner_credential_id=owner_credential_id,
         )
         # Persist the request before doing any work: a crash mid-collection must
         # still leave behind *what* was being collected.

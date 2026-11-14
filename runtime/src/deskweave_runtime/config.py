@@ -30,6 +30,7 @@ class RuntimeConfig(BaseModel):
     port: int = Field(default=8787, ge=0, le=65535)
     log_level: str = "INFO"
     token: str | None = None
+    agent_token: str | None = Field(default=None, repr=False)
 
     @field_validator("host")
     @classmethod
@@ -77,6 +78,8 @@ class RuntimeConfig(BaseModel):
             raw["log_level"] = value
         if (value := source.get("DESKWEAVE_TOKEN")) is not None:
             raw["token"] = value or None
+        if (value := source.get("DESKWEAVE_AGENT_TOKEN")) is not None:
+            raw["agent_token"] = value or None
 
         try:
             return cls(**raw)

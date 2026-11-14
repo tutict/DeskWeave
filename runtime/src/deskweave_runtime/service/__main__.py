@@ -91,7 +91,13 @@ async def _run(args: argparse.Namespace) -> int:
             outcome.detail or "no detail",
         )
 
-    service = RuntimeService(runtime, token=token, host=config.host, port=config.port)
+    service = RuntimeService(
+        runtime,
+        token=token,
+        agent_token=config.agent_token,
+        host=config.host,
+        port=config.port,
+    )
     await service.start()
 
     _write_state_file(config, service.port, service.url, logger)

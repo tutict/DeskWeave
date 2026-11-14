@@ -105,9 +105,18 @@ _ARTIFACT_TASK_LINK: tuple[str, ...] = (
 )
 
 
+_TASK_CREDENTIAL_OWNER: tuple[str, ...] = (
+    # The identity is internal to the runtime. Tokens never enter the database,
+    # and legacy tasks stay unowned by an Agent.
+    "ALTER TABLE task ADD COLUMN owner_credential_id TEXT",
+    "CREATE INDEX idx_task_owner_created ON task (owner_credential_id, created_at, task_id)",
+)
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=1, name="initial_schema", statements=_INITIAL_SCHEMA),
     Migration(version=2, name="artifact_task_link", statements=_ARTIFACT_TASK_LINK),
+    Migration(version=3, name="task_credential_owner", statements=_TASK_CREDENTIAL_OWNER),
 )
 
 

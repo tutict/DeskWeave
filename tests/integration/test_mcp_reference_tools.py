@@ -118,22 +118,22 @@ async def test_get_reference_task_reports_unknown_ids_as_data(runtime: Runtime) 
     await _with_session(runtime, body)
 
 
-async def test_cancel_is_exposed_but_confirm_is_not(runtime: Runtime) -> None:
-    browser, _, _ = await install_fakes(runtime)
-    browser.candidates = candidates(1)
+async def test_cancel_and_confirm_are_not_exposed_to_agent(runtime: Runtime) -> None:
+    await install_fakes(runtime)
 
     async def body(session: ClientSession) -> None:
         tools = await session.list_tools()
         names = {tool.name for tool in tools.tools}
-        assert "cancel_reference_task" in names
+        assert "cancel_reference_task" not in names
+        assert "runtime_health" not in names
         assert not any("confirm" in name for name in names)
-
-        started = await _collect(session)
-        await _wait_for_settled(session, started["task_id"])
-        cancelled = _payload(
-            await session.call_tool("cancel_reference_task", {"task_id": started["task_id"]})
-        )
-        assert cancelled["status"] == "cancelled"
+        assert names == {
+            "list_adapters",
+            "list_capabilities",
+            "list_tasks",
+            "collect_reference_images",
+            "get_reference_task",
+        }
 
     await _with_session(runtime, body)
 

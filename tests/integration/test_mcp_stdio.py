@@ -31,19 +31,41 @@ from mcp.client.stdio import stdio_client
 GATEWAY_TIMEOUT_S = 30.0
 
 
+async def _subprocess_available() -> bool:
+    try:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            "import sys; sys.exit(0)",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        await process.wait()
+    except (PermissionError, OSError):
+        return False
+    return True
+
+
+@pytest.fixture
+async def require_subprocess() -> None:
+    if not await _subprocess_available():
+        pytest.skip("asyncio subprocesses are unavailable in this environment")
+
+
 def _server_params(data_dir: Path) -> StdioServerParameters:
     env = dict(os.environ)
-    env["DESKWEAVE_DATA_DIR"] = str(data_dir)
+    env["DESKWEAVE_MCP_DATA_DIR"] = str(data_dir)
     env["DESKWEAVE_LOG_LEVEL"] = "INFO"
     env["PYTHONIOENCODING"] = "utf-8"
     return StdioServerParameters(
         command=sys.executable,
-        args=["-m", "deskweave_mcp_gateway"],
+        args=["-m", "deskweave_mcp_gateway", "--standalone"],
         env=env,
     )
 
 
-async def test_stdio_client_can_call_tools(tmp_path: Path) -> None:
+async def test_stdio_client_can_call_tools(tmp_path: Path, require_subprocess: None) -> None:
     async with (
         stdio_client(_server_params(tmp_path / "stdio-data")) as (read, write),
         ClientSession(read, write) as session,
@@ -52,19 +74,19 @@ async def test_stdio_client_can_call_tools(tmp_path: Path) -> None:
 
         tools = await session.list_tools()
         names = {tool.name for tool in tools.tools}
-        assert "runtime_health" in names
-
-        result = await session.call_tool("runtime_health", {})
-        assert result.is_error is False
-        payload = json.loads(result.content[0].text)
-        assert payload["state"] == "ok"
-        assert payload["schema_version"] >= 1
+        assert names == {
+            "list_adapters",
+            "list_capabilities",
+            "list_tasks",
+            "collect_reference_images",
+            "get_reference_task",
+        }
 
         tasks = await session.call_tool("list_tasks", {})
         assert json.loads(tasks.content[0].text) == []
 
 
-async def test_stdout_is_not_polluted_by_logs(tmp_path: Path) -> None:
+async def test_stdout_is_not_polluted_by_logs(tmp_path: Path, require_subprocess: None) -> None:
     """Nothing may reach stdout before the first protocol frame — for the whole life.
 
     Deterministic in both directions: the wait is for the gateway's **readiness
@@ -77,11 +99,11 @@ async def test_stdout_is_not_polluted_by_logs(tmp_path: Path) -> None:
     """
     data_dir = tmp_path / "purity-data"
     env = dict(os.environ)
-    env["DESKWEAVE_DATA_DIR"] = str(data_dir)
+    env["DESKWEAVE_MCP_DATA_DIR"] = str(data_dir)
     env["PYTHONIOENCODING"] = "utf-8"
 
     process = subprocess.Popen(
-        [sys.executable, "-m", "deskweave_mcp_gateway"],
+        [sys.executable, "-m", "deskweave_mcp_gateway", "--standalone"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -133,8 +155,10 @@ async def test_stdout_is_not_polluted_by_logs(tmp_path: Path) -> None:
     assert b"MCP gateway ready" in stderr, f"expected startup log on stderr, got: {stderr[:400]!r}"
 
 
-@pytest.mark.parametrize("tool", ["runtime_health", "list_adapters"])
-async def test_unknown_arguments_are_rejected(tmp_path: Path, tool: str) -> None:
+@pytest.mark.parametrize("tool", ["list_adapters", "list_tasks"])
+async def test_unknown_arguments_are_rejected(
+    tmp_path: Path, tool: str, require_subprocess: None
+) -> None:
     """Invalid tool arguments must produce a protocol-level error, not silence."""
     async with (
         stdio_client(_server_params(tmp_path / f"args-{tool}")) as (read, write),

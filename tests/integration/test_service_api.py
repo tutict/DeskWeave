@@ -149,11 +149,14 @@ async def test_open_artifact_route_never_leaks_a_path(config: RuntimeConfig) -> 
         assert payload["error"]["details"]["allowed"] == ["open", "reveal"]
         assert len(plans) == 1
 
-        # Opening is not a GET route, and unknown artifacts are not "opened".
-        status, _ = await asyncio.to_thread(
+        # Opening is POST-only: the pattern matches, so the answer is 405 with
+        # the allowed methods, not 404. Unknown artifacts are still not "opened".
+        status, payload = await asyncio.to_thread(
             _request, f"{service.url}/artifacts/{artifact.artifact_id}/open", TOKEN
         )
-        assert status == 404
+        assert status == 405
+        assert payload["error"]["code"] == "method_not_allowed"
+        assert payload["error"]["details"]["allowed"] == ["POST"]
         status, payload = await asyncio.to_thread(
             _request,
             f"{service.url}/artifacts/art_missing/open",

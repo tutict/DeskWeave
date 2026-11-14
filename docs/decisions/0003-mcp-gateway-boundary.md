@@ -1,61 +1,65 @@
 # ADR 0003 — MCP as the agent integration boundary
 
-- Status: accepted
-- Date: 2026-10-19
-- Phase: 0
+- **Status:** accepted
+- **Date:** 2026-10-19
+- **Phase:** 2.7 (revised 2026-11-14 for desktop Runtime attach)
+- **Extends:** ADR 0004 (local process communication)
+- **Detailed attach decision:** [ADR 0018](0018-agent-mcp-runtime-attach.md)
 
 ## Context
 
-An agent (Codex first) must be able to ask DeskWeave what it can do and to trigger
-work. Two failure modes are unacceptable: exposing Python objects across the
-boundary (no schema, no versioning), and letting the agent reach adapters or the
-database directly (no permissions, no audit).
+An agent must be able to inspect DeskWeave and start reference collection while
+the desktop Runtime remains the single owner of adapters, tasks, artifacts and
+SQLite state. A second Runtime inside the MCP process would split state and
+would bypass the desktop task-ownership model.
 
 ## Options considered
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **MCP server over stdio** | Standard, agent-native; SDK handles framing; no ports; process lifetime = session | One server instance per agent session; no cross-session push; stdio means no remote clients (which is the point) |
-| MCP over Streamable HTTP | Multiple clients, can bind later to a UI | Needs auth, CORS and origin checks for a local port; more surface than Phase 0 needs |
-| Custom JSON-RPC over the existing control API | Reuses one transport | Non-standard; every agent needs a bespoke adapter |
-| Import the runtime as a library in the agent's process | Simplest call path | No process isolation, no permission boundary, couples agent runtime to Python version |
+| **stdio MCP attached to the desktop Runtime** | Standard agent transport; one authoritative Runtime; Control API remains the permission boundary | Requires local state-file discovery and a configured Agent credential |
+| Standalone stdio Runtime by default | No discovery step | Duplicates state and cannot share desktop tasks or artifacts |
+| MCP over Streamable HTTP | Multiple clients | Adds another authenticated network surface and protocol lifecycle |
+| Custom JSON-RPC over the control API | Reuses the existing port | Not MCP-compatible; every agent needs a bespoke adapter |
+| Import the Runtime as a library in the agent process | Simple call path | Removes the process and authorization boundary |
 
 ## Decision
 
-Ship a standalone **MCP server over stdio** (`deskweave-mcp-gateway`) that holds one
-`Runtime` instance. Tools are read-only in Phase 0:
+Ship `deskweave-mcp` over stdio. By default it reads the shared
+`DESKWEAVE_DATA_DIR/runtime.json`, validates the loopback host and port, builds
+the endpoint itself, and authenticates with `DESKWEAVE_AGENT_TOKEN` by calling
+`GET /adapters` before the MCP handshake. The gateway exposes exactly five
+tools:
 
-- `runtime_health`
 - `list_adapters`
 - `list_capabilities`
 - `list_tasks`
+- `collect_reference_images`
+- `get_reference_task`
 
-Tool arguments are validated twice: the gateway rejects any argument the tool did
-not declare, then validates against the tool's published JSON Schema.
+The gateway never exposes Runtime health diagnostics, task confirmation,
+cancellation, artifact previews, artifact opening, or Runtime shutdown. The
+desktop UI confirms tasks and owns all privileged actions through the same
+Control API.
 
-## Reasons
-
-1. stdio keeps the local-only promise: there is no port to misconfigure, and the
-   OS process boundary is the permission boundary.
-2. Tools-not-objects forces serialisable, versionable contracts.
-3. One runtime per gateway keeps the permission layer authoritative — the gateway
-   has no bypass.
-4. Logging to stderr is a hard requirement of stdio transports and is verified by
-   a test that asserts stdout stays byte-empty before the first request.
+`--standalone` remains an explicit development mode. It creates a separate
+Runtime under `DESKWEAVE_MCP_DATA_DIR` (default `.deskweave-mcp`) and never
+silently activates when attach discovery or authentication fails.
 
 ## Consequences
 
-- No server push: the agent must poll to see changes. Acceptable while all tools
-  are read-only.
-- The gateway is synchronous with respect to the runtime it owns; a long tool call
-  blocks that session.
-- Adding a side-effecting tool requires going through `Runtime.execute`, which
-  means the permission layer and the audit record come for free — but also that a
-  tool cannot be "temporarily" fast-pathed around them.
+- The desktop and MCP processes share task and artifact state.
+- Task ownership is enforced by the Runtime's UI/Agent credentials and survives
+  Runtime restarts for the stable Agent identity.
+- Missing state, invalid discovery data, unavailable Runtime and authentication
+  failures are visible MCP startup errors.
+- stdio keeps the agent transport local; all logs go to stderr and stdout stays
+  reserved for MCP frames.
+- Agents poll `get_reference_task`; there is no server push requirement in this
+  tool set.
 
 ## Revisit if
 
-- Agents need to share one runtime session (then add Streamable HTTP with a
-  loopback bind, token auth and an Origin allow-list), or
-- a tool must stream progress/notifications, which stdio supports but the current
-  tool set does not use.
+- Agents need remote or multi-client streaming, or
+- the five-tool surface needs a capability that cannot be represented through
+  the existing Control API authorization table.

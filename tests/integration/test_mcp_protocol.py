@@ -30,21 +30,20 @@ async def test_protocol_initialize_list_and_call(runtime: Runtime) -> None:
 
                 tools = await session.list_tools()
                 names = {tool.name for tool in tools.tools}
-                assert {
-                    "runtime_health",
+                assert names == {
                     "list_adapters",
                     "list_capabilities",
                     "list_tasks",
-                } <= names
-
-                result = await session.call_tool("runtime_health", {})
-                assert result.is_error is False
-                payload = json.loads(result.content[0].text)
-                assert payload["state"] == "ok"
-                assert payload["schema_version"] >= 1
+                    "collect_reference_images",
+                    "get_reference_task",
+                }
+                assert "runtime_health" not in names
+                assert "cancel_reference_task" not in names
 
                 adapters = await session.call_tool("list_adapters", {})
                 assert json.loads(adapters.content[0].text) == []
+                capabilities = await session.call_tool("list_capabilities", {})
+                assert json.loads(capabilities.content[0].text) == []
             task_group.cancel_scope.cancel()
 
 

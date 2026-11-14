@@ -1,18 +1,23 @@
 # deskweave-mcp-gateway
 
 The MCP (Model Context Protocol) boundary for DeskWeave. Agents such as Codex
-connect here; the gateway translates MCP tool calls into runtime queries.
+connect here; the default gateway attaches to the already-running desktop
+Runtime through its authenticated loopback Control API.
 
-Phase 0 exposes only read-only, side-effect-free tools:
+The gateway exposes five tools:
 
-- `runtime_health` — real runtime health (state, schema version, adapters).
 - `list_adapters` — registered adapter descriptors.
 - `list_capabilities` — flattened capability list.
-- `list_tasks` — persisted tasks.
+- `list_tasks` — tasks visible to the Agent credential.
+- `collect_reference_images` — start an asynchronous collection.
+- `get_reference_task` — poll a task and its candidate artifacts.
 
 Rules enforced by design:
 
 - internal Python objects are never returned to the agent, only JSON;
 - logs go to **stderr**, never stdout, so the stdio protocol stream stays clean;
-- every future tool must pass through the runtime permission layer before it can
-  cause a side effect (extension point documented in `server.py`).
+- in the default attached mode, every tool calls the existing Control API, so
+  Runtime scopes and task reach are authoritative;
+- the Agent cannot confirm, cancel, open, preview, or shut down Runtime state;
+- `--standalone` is explicit and uses `DESKWEAVE_MCP_DATA_DIR` (default
+  `.deskweave-mcp`) for isolated development.

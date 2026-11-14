@@ -86,11 +86,17 @@ class WorkflowEngine:
         await self._emit_run(run)
         return run
 
-    async def create_task(self, run_id: str, name: str) -> TaskRecord:
+    async def create_task(
+        self,
+        run_id: str,
+        name: str,
+        *,
+        owner_credential_id: str | None = None,
+    ) -> TaskRecord:
         # Ensures the run exists (raises NotFoundError otherwise).
         await self._runs.get(run_id)
         task = TaskRecord(task_id=new_task_id(), run_id=run_id, name=name)
-        await self._tasks.create(task)
+        await self._tasks.create(task, owner_credential_id=owner_credential_id)
         await self._emit_task(task)
         return task
 
@@ -123,9 +129,18 @@ class WorkflowEngine:
         *,
         run_id: str | None = None,
         statuses: Sequence[TaskStatus] | None = None,
+        owner_credential_id: str | None = None,
         limit: int | None = None,
     ) -> list[TaskRecord]:
-        return await self._tasks.list(run_id=run_id, statuses=statuses, limit=limit)
+        return await self._tasks.list(
+            run_id=run_id,
+            statuses=statuses,
+            owner_credential_id=owner_credential_id,
+            limit=limit,
+        )
+
+    async def list_task_ids_by_owner(self, owner_credential_id: str) -> list[str]:
+        return await self._tasks.list_owned_ids(owner_credential_id)
 
     async def get_task(self, task_id: str) -> TaskRecord:
         """Return one task or raise ``NotFoundError``."""

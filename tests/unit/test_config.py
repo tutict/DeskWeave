@@ -50,6 +50,17 @@ def test_from_env(tmp_path: Path) -> None:
     assert config.token == "secret"
 
 
+def test_agent_token_is_optional_and_hidden_from_repr() -> None:
+    assert RuntimeConfig.from_env({}).agent_token is None
+    assert RuntimeConfig.from_env({"DESKWEAVE_AGENT_TOKEN": ""}).agent_token is None
+
+    token = "agent-secret-for-config-test"
+    config = RuntimeConfig.from_env({"DESKWEAVE_AGENT_TOKEN": token})
+
+    assert config.agent_token == token
+    assert token not in repr(config)
+
+
 def test_from_env_invalid_port_raises_config_error() -> None:
     with pytest.raises(ConfigError):
         RuntimeConfig.from_env({"DESKWEAVE_PORT": "not-a-number"})

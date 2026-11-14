@@ -35,7 +35,7 @@ DeskWeave 把 AI Agent、桌面应用、工作流和你自己连在一起——�
 | 连接器注册表 + 权限层（授予、一次性许可、默认拒绝） | **已实现** | `tests/unit/test_permissions.py`、`test_registry.py` |
 | SQLite 持久化 + 版本化迁移 | **已实现** | `tests/unit/test_persistence.py` |
 | 进程内事件总线 | **已实现** | `tests/unit/test_events.py` |
-| stdio MCP Server，7 个工具 | **已实现** | `tests/integration/test_mcp_stdio.py`、`test_mcp_reference_tools.py` |
+| stdio MCP Server，五个工具，接入桌面 Runtime | **已实现** | `tests/integration/test_mcp_attach_client.py`、`test_mcp_stdio.py`、`test_mcp_reference_tools.py` |
 | 桌面外壳（Tauri 2 + Vue 3）与确认界面 | **已实现** | `apps/desktop/src/views/ReferencesView.test.ts`、`scripts/ui_smoke.py` |
 | 界面语言（`zh-CN`、`en-US`），选择会被记住 | **已实现**——语言选择在「设置」里；131 个 key 挂在同一份类型化 schema 上，缺键或多键都会让构建失败而不是运行时回退；错误文案在渲染时由错误码生成，所以报错挂在屏幕上时切语言也会跟着变。在**打包后的** Tauri 窗口里切换语言**未验证**——该壳在本机启动即崩 | `apps/desktop/src/i18n/locale.test.ts`（13）、`locales.test.ts`（12）、`errors.test.ts`（10）、`language-switch.test.ts`（3）、`views/SettingsView.test.ts`（6）、`docs/development/i18n.md` |
 | `filesystem` 连接器（只读，受允许目录约束） | **已实现** | `tests/integration/test_filesystem_adapter.py` |
@@ -60,6 +60,7 @@ DeskWeave 把 AI Agent、桌面应用、工作流和你自己连在一起——�
 | `blender` 连接器——无头建面 + 独立复核 | **已实现** | `tests/integration/test_blender_real.py`（需显式开启） |
 | 运行时的子进程监管（Windows Job Object，先礼后兵） | **已实现（仅 Windows）**——其他平台 `supervised: false` | `cargo test --lib job::tests`、`docs/decisions/0009-runtime-child-supervision.md` |
 | 令牌不落盘（每次启动新生成，经环境变量交给子进程） | **已实现**——旧明文令牌在启动时移除 | `tests/integration/test_state_file.py`、`docs/decisions/0010-runtime-token-storage.md` |
+| 双身份（UI + Agent）与两层独立授权——路由级 scope + 实例级 reach | **已实现并已接通**——`DESKWEAVE_AGENT_TOKEN` 同时交给桌面 Runtime 与默认 MCP 网关，网关通过共享 `runtime.json` attach；`GET /artifacts/{id}` 保留一处**已登记的、被接受的**存在性泄漏 | `tests/integration/test_service_authorization.py`、`test_mcp_attach_client.py` |
 | 中断任务的重启恢复 | **已实现**——按证据对账，绝不自动执行 | `tests/unit/test_recovery.py`、`tests/integration/test_recovery_service.py` |
 | 产物 `.blend` 的元信息与「打开所在文件夹 / 在 Blender 中打开」 | **已实现**——只用 artifact id，不传路径 | `tests/unit/test_artifact_opener.py`、`ReferencesView.test.ts` |
 | 产物的内联缩略图 | **尚未实现**——UI 明确说明，而不是放占位图 | `docs/decisions/0012-blender-output-observability.md` |
@@ -91,7 +92,7 @@ Blender 会自动发现（可用 `DESKWEAVE_BLENDER` 覆盖）。完整步骤（
 ## 一张图看懂架构
 
 ```
-Codex / Agent ──MCP/stdio──► mcp-gateway ──► Runtime ──► 连接器（browser、wikimedia、blender、fs）
+Codex / Agent ──MCP/stdio──► mcp-gateway ──HTTP/回环──► 桌面 Runtime ──► 连接器（browser、wikimedia、blender、fs）
                                                │
                      ┌─────────────────────────┼─────────────────────────┐
                      ▼                         ▼                         ▼
@@ -125,16 +126,32 @@ Codex / Agent ──MCP/stdio──► mcp-gateway ──► Runtime ──► �
   [令牌存储](docs/decisions/0010-runtime-token-storage.md) ·
   [重启恢复](docs/decisions/0011-restart-recovery.md) ·
   [Blender 产物](docs/decisions/0012-blender-output-observability.md) ·
-  [来源注册表](docs/decisions/0013-collection-source-registry.md)
+  [来源注册表](docs/decisions/0013-collection-source-registry.md) ·
+  [Agent MCP attach](docs/decisions/0018-agent-mcp-runtime-attach.md)
 
 > 架构文档与决策记录目前为英文撰写，与代码注释保持一致；README 保持中英双份。
+
+## 身份与授权
+
+控制 API 有**两个身份**，它们是两套独立凭据，而不是同一个令牌的两种角色：
+
+| 身份 | 凭据 | 路由级 scope | 实例级可见范围 |
+| --- | --- | --- | --- |
+| **UI**（桌面外壳） | 每次启动生成、经 `DESKWEAVE_TOKEN` 下发的令牌 | 全部 11 个 scope | `ALL`——所有任务与 artifact |
+| **Agent**（MCP / 外部） | 独立的 agent 令牌 | 4 个：`runtime:read`、`tasks:read`、`tasks:create`、`artifacts:read` | `OWN`——只有本凭据创建的任务及其 artifact |
+
+授权是**两层**，顺序固定：认证 → 路由匹配 → 方法匹配 → 路由级 scope（`403 insufficient_scope`）→ 实例级 reach（`403 insufficient_scope`，且 `details.reach == "own"`）→ 业务规则。两层拒绝**故意保持可区分**：路由级拒绝不带 `reach`，实例级带；业务层拒绝是 `permission_denied`，不是 `insufficient_scope`。
+
+**已接受的例外——artifact 是否存在。** `GET /artifacts/{id}` 必须先读记录才知道它属于哪个任务，因此对 Agent 身份来说：**他人的** artifact 返回 `403`，**不存在的** id 返回 `404`——「这个 id 是否存在」这 1 bit 对 Agent 可见。接受它的理由是：id 的随机部分是**由 `uuid4().hex` 生成的 32 个十六进制字符（约 122 bit）**，Agent 只能从**自己的**任务视图里拿到 id，且两条路径都不返回 `uri`、归属任务 id 或文件路径。这是**已登记的技术债务**，由 `test_ax_01_*` 钉住差异边界，不允许扩大；它也**不能类推**到其他路由：`GET /tasks/{id}` 对「不存在」与「不属于我」仍然都返回 `403`。
+
+**现在的接入方式。** `DESKWEAVE_AGENT_TOKEN` 由桌面 Runtime 与默认 MCP 网关共同读取。网关严格校验共享 `runtime.json` 的回环地址与端口，并在 MCP 握手前调用 `GET /adapters`；Runtime 缺失、状态文件错误或认证失败都会明确退出。开发隔离场景使用显式的 `--standalone`，数据目录由 `DESKWEAVE_MCP_DATA_DIR` 指定，默认 `.deskweave-mcp`。
 
 ## 安全姿态
 
 DeskWeave 要驱动浏览器和 Blender，所以默认值必须保守：
 
 - 控制 API **只绑定回环地址**（由配置校验强制）；
-- 每个请求都要带**每次启动随机生成的令牌**，令牌不下发到 webview，也**不落盘**（历史明文令牌会在首次启动时被移除）；
+- 每个请求都要带**已知令牌**——每次启动生成的 UI 令牌，或配置好的 agent 令牌；两者都不下发到 webview，也**不落盘**（历史明文令牌会在首次启动时被移除）；
 - 运行时子进程跑在**Windows Job Object** 里（`KILL_ON_JOB_CLOSE`），外壳崩溃不会把它或正在跑的 Blender 留在后台；
 - webview 只能调用两个 Rust 命令（`runtime_request`、`artifact_preview`），且限定在结构化路由白名单内；
 - 工具参数未声明直接**拒绝**，随后再做 schema 校验——`confirmed=true` 也在被拒之列，它不构成任何授权；
@@ -183,7 +200,8 @@ docs/{architecture,decisions,development}
 | Rust 检查 | `cargo check --all-targets --locked`（在 `apps/desktop/src-tauri`） |
 | Rust 格式检查 | `cargo fmt --check` |
 | Rust 桥测试 | `cargo test --lib --locked` |
-| 启动 MCP Server | `uv run python -m deskweave_mcp_gateway` |
+| 启动 MCP Server（接入桌面 Runtime） | `uv run python -m deskweave_mcp_gateway` |
+| 启动 MCP Server（显式独立模式） | `DESKWEAVE_MCP_DATA_DIR=.deskweave-mcp uv run python -m deskweave_mcp_gateway --standalone` |
 | 真实 UI 冒烟 | `uv run python scripts/ui_smoke.py` |
 | 本地跑 CI（与 GitHub Actions 同步骤） | `uv run python scripts/ci_local.py` |
 

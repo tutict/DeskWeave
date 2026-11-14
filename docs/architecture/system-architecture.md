@@ -149,10 +149,13 @@ runtime method; the runtime applies validation and permissions. An agent cannot
 name an adapter method that was not declared as a capability, and cannot pass a
 path that escapes the allowed roots.
 
-Phase 1 tools: four read-only tools plus three task tools
-(`collect_reference_images`, `get_reference_task`, `cancel_reference_task`).
-There is deliberately **no confirmation tool**: the human decision happens in the
-desktop UI, and `confirmed=true` in tool arguments is rejected as an unknown field.
+The current MCP surface has five tools: `list_adapters`, `list_capabilities`,
+`list_tasks`, `collect_reference_images`, and `get_reference_task`. The default
+stdio gateway attaches to the running desktop Runtime through the authenticated
+loopback Control API; `--standalone` is an explicit isolated development mode.
+There is deliberately **no confirmation tool**: the human decision happens in
+the desktop UI, and `confirmed=true` in tool arguments is rejected as an unknown
+field.
 
 ## 7. Scope by phase
 

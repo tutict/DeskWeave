@@ -98,10 +98,12 @@ class TaskRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
 
-    async def create(self, task: TaskRecord) -> TaskRecord:
+    async def create(
+        self, task: TaskRecord, *, owner_credential_id: str | None = None
+    ) -> TaskRecord:
         await self._db.execute(
             "INSERT INTO task (task_id, run_id, name, status, created_at, updated_at,"
-            " error, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " error, result, owner_credential_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 task.task_id,
                 task.run_id,
@@ -111,6 +113,7 @@ class TaskRepository:
                 _dt_to_str(task.updated_at),
                 _error_to_str(task.error),
                 json.dumps(task.result),
+                owner_credential_id,
             ),
         )
         return task
@@ -151,6 +154,7 @@ class TaskRepository:
         *,
         run_id: str | None = None,
         statuses: Sequence[TaskStatus] | None = None,
+        owner_credential_id: str | None = None,
         limit: int | None = None,
     ) -> list[TaskRecord]:
         sql = "SELECT * FROM task"
@@ -159,6 +163,9 @@ class TaskRepository:
         if run_id is not None:
             clauses.append("run_id = ?")
             params.append(run_id)
+        if owner_credential_id is not None:
+            clauses.append("owner_credential_id = ?")
+            params.append(owner_credential_id)
         if statuses:
             placeholders = ", ".join("?" for _ in statuses)
             clauses.append(f"status IN ({placeholders})")
@@ -171,6 +178,13 @@ class TaskRepository:
             params.append(limit)
         rows = await self._db.fetchall(sql, tuple(params))
         return [self._row_to_model(row) for row in rows]
+
+    async def list_owned_ids(self, owner_credential_id: str) -> list[str]:
+        rows = await self._db.fetchall(
+            "SELECT task_id FROM task WHERE owner_credential_id = ? ORDER BY created_at, task_id",
+            (owner_credential_id,),
+        )
+        return [row["task_id"] for row in rows]
 
     @staticmethod
     def _row_to_model(row: Any) -> TaskRecord:

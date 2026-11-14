@@ -108,7 +108,7 @@ permissions and audit; a Tauri shell gives you a real window onto both.
 | Adapter registry + permission layer (grants, one-shot allowances, default deny) | **implemented** | `tests/unit/test_permissions.py`, `test_registry.py` |
 | SQLite persistence with versioned migrations | **implemented** | `tests/unit/test_persistence.py` |
 | In-process event bus | **implemented** | `tests/unit/test_events.py` |
-| MCP server over stdio, 7 tools | **implemented** | `tests/integration/test_mcp_stdio.py`, `test_mcp_reference_tools.py` |
+| MCP server over stdio, five tools, attached to the desktop Runtime | **implemented** | `tests/integration/test_mcp_attach_client.py`, `test_mcp_stdio.py`, `test_mcp_reference_tools.py` |
 | Desktop shell (Tauri 2 + Vue 3) with confirmation UI | **implemented** | `apps/desktop/src/views/ReferencesView.test.ts`, `scripts/ui_smoke.py` |
 | Interface languages (`zh-CN`, `en-US`) with a remembered choice | **implemented** — picker in Settings; 131 keys in a single typed schema, so a missing or stray key fails the build rather than falling back at runtime; error text is derived from a code at render time, so switching language also re-renders a failure already on screen. In-app switching in the **packaged** Tauri window is *unverified* — the shell does not launch on the machine this was built on | `apps/desktop/src/i18n/locale.test.ts` (13), `locales.test.ts` (12), `errors.test.ts` (10), `language-switch.test.ts` (3), `views/SettingsView.test.ts` (6), `docs/development/i18n.md` |
 | `filesystem` connector (read-only, allowed-root constrained) | **implemented** | `tests/integration/test_filesystem_adapter.py` |
@@ -133,6 +133,7 @@ permissions and audit; a Tauri shell gives you a real window onto both.
 | `blender` connector — headless plane creation + independent verification | **implemented** | `tests/integration/test_blender_real.py` (opt-in) |
 | Runtime child supervision (Windows Job Object, graceful → forced stop) | **implemented (Windows)** — `supervised: false` on other platforms | `cargo test --lib job::tests`, `docs/decisions/0009-runtime-child-supervision.md` |
 | Runtime token kept out of the data directory | **implemented** — per-run token in the child's environment, legacy token removed on start | `tests/integration/test_state_file.py`, `docs/decisions/0010-runtime-token-storage.md` |
+| Two identities (UI + agent) with two independent authorisation layers — route scope and instance reach | **implemented and wired** — `DESKWEAVE_AGENT_TOKEN` reaches the desktop Runtime and the default MCP gateway attaches through the shared state file. `GET /artifacts/{id}` keeps one **accepted, registered** existence leak | `tests/integration/test_service_authorization.py`, `test_mcp_attach_client.py` |
 | Restart recovery of interrupted tasks | **implemented** — evidence-based, never auto-executes | `tests/unit/test_recovery.py`, `tests/integration/test_recovery_service.py` |
 | Produced `.blend`: metadata + "show in folder" / "open in Blender" | **implemented** — by artifact id, never by path | `tests/unit/test_artifact_opener.py`, `ReferencesView.test.ts` |
 | Inline thumbnail of the produced scene | **not implemented** — the UI says so instead of showing a placeholder | `docs/decisions/0012-blender-output-observability.md` |
@@ -165,7 +166,7 @@ instructions, including Codex MCP configuration: **[docs/development/getting-sta
 ## Architecture in one picture
 
 ```
-Codex / agent ──MCP/stdio──► mcp-gateway ──► Runtime ──► adapters (browser, wikimedia, blender, fs)
+Codex / agent ──MCP/stdio──► mcp-gateway ──HTTP/loopback──► desktop Runtime ──► adapters (browser, wikimedia, blender, fs)
                                               │
                         ┌─────────────────────┼─────────────────────┐
                         ▼                     ▼                     ▼
@@ -203,15 +204,50 @@ Read more:
   [Token storage](docs/decisions/0010-runtime-token-storage.md) ·
   [Restart recovery](docs/decisions/0011-restart-recovery.md) ·
   [Blender output](docs/decisions/0012-blender-output-observability.md) ·
-  [Source registry](docs/decisions/0013-collection-source-registry.md)
+  [Source registry](docs/decisions/0013-collection-source-registry.md) ·
+  [Agent MCP attach](docs/decisions/0018-agent-mcp-runtime-attach.md)
+
+## Identities and authorisation
+
+Two identities can call the control API. They are separate credentials, not two
+roles of one token:
+
+| Identity | Credential | Route scopes | Instance reach |
+| --- | --- | --- | --- |
+| **UI** (desktop shell) | per-run token from `DESKWEAVE_TOKEN` | all 11 scopes | `ALL` — every task and artifact |
+| **Agent** (MCP / external) | a separate agent token | 4 scopes: `runtime:read`, `tasks:read`, `tasks:create`, `artifacts:read` | `OWN` — only the tasks this credential created, and their artifacts |
+
+Authorisation is two layers, checked in this order: authenticate → match the route
+→ match the method → check the route scope (`403 insufficient_scope`) → check the
+instance reach (`403 insufficient_scope` with `details.reach == "own"`) → business
+rules. The two refusal layers stay distinguishable on purpose: a route-level
+refusal carries no `reach`, an instance-level one does, and a business refusal is
+`permission_denied` rather than `insufficient_scope`.
+
+**Accepted exception — artifact existence.** `GET /artifacts/{id}` must read the
+artifact record to learn which task owns it, so for the agent identity a *foreign*
+artifact answers `403` while an id that does not exist answers `404`: whether that
+id exists is one bit the agent can see. It is accepted because the id's random part
+is **32 hexadecimal characters generated by `uuid4().hex` (about 122 bits)**, the
+agent can only learn ids from its **own** task views, and neither path returns a
+`uri`, an owning task id or a file path. This is **registered technical debt**,
+pinned by `test_ax_01_*` so the difference cannot grow — and it does **not**
+generalise: `GET /tasks/{id}` still answers `403` for both "missing" and "not mine".
+
+**What is implemented and wired.** `DESKWEAVE_AGENT_TOKEN` is read by both the
+desktop Runtime and the default MCP gateway. The gateway validates the shared
+`runtime.json`, calls `GET /adapters` before the MCP handshake, and exits clearly
+when the Runtime is missing or authentication fails. Use `--standalone` only for
+an isolated development Runtime under `DESKWEAVE_MCP_DATA_DIR`.
 
 ## Security posture
 
 DeskWeave drives a browser and Blender, so the defaults matter:
 
 - control API binds to **loopback only** (enforced by config validation);
-- every request needs a **per-run token**; the webview never sees it, and it is
-  **not written to disk** (a legacy plaintext token is removed on first start);
+- every request needs a **known token** — a per-run UI token, or a configured agent
+  token; the webview never sees either, and none is **written to disk** (a legacy
+  plaintext token is removed on first start);
 - the webview can call exactly two Rust commands (`runtime_request`,
   `artifact_preview`), restricted to a structural route allow-list;
 - the runtime child runs inside a **Windows Job Object** with
@@ -283,7 +319,8 @@ docs/{architecture,decisions,development}
 | Rust check | `cargo check --all-targets --locked` (in `apps/desktop/src-tauri`) |
 | Rust format check | `cargo fmt --check` |
 | Rust bridge tests | `cargo test --lib --locked` |
-| MCP server | `uv run python -m deskweave_mcp_gateway` |
+| MCP server (attach to desktop Runtime) | `uv run python -m deskweave_mcp_gateway` |
+| MCP server (explicit isolated mode) | `DESKWEAVE_MCP_DATA_DIR=.deskweave-mcp uv run python -m deskweave_mcp_gateway --standalone` |
 | Real UI smoke | `uv run python scripts/ui_smoke.py` |
 
 ## License

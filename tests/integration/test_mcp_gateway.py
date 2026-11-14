@@ -45,10 +45,12 @@ async def require_subprocess() -> None:
 
 
 def _params(python_executable: str, repo_root: Path, env: dict[str, str]) -> StdioServerParameters:
+    process_env = dict(env)
+    process_env["DESKWEAVE_MCP_DATA_DIR"] = process_env.pop("DESKWEAVE_DATA_DIR")
     return StdioServerParameters(
         command=python_executable,
-        args=["-m", "deskweave_mcp_gateway"],
-        env=env,
+        args=["-m", "deskweave_mcp_gateway", "--standalone"],
+        env=process_env,
         cwd=str(repo_root),
     )
 
@@ -64,20 +66,18 @@ async def test_list_tools(
         await session.initialize()
         tools = await session.list_tools()
         names = {tool.name for tool in tools.tools}
-        assert {
-            "runtime_health",
+        assert names == {
             "list_adapters",
             "list_capabilities",
             "list_tasks",
             "collect_reference_images",
             "get_reference_task",
-            "cancel_reference_task",
-        } <= names
+        }
         # Confirmation must never be reachable from an agent.
         assert not any("confirm" in name for name in names)
 
 
-async def test_runtime_health_tool_returns_real_state(
+async def test_list_tasks_tool_returns_standalone_state(
     python_executable: str,
     repo_root: Path,
     subprocess_env: dict[str, str],
@@ -86,11 +86,10 @@ async def test_runtime_health_tool_returns_real_state(
     params = _params(python_executable, repo_root, subprocess_env)
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
-        result = await session.call_tool("runtime_health", {})
+        result = await session.call_tool("list_tasks", {})
         assert result.is_error is False
         payload = json.loads(result.content[0].text)
-        assert payload["state"] == "ok"
-        assert payload["schema_version"] >= 1
+        assert payload == []
 
 
 async def test_list_adapters_tool_reports_the_shipped_connectors(

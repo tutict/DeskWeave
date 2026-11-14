@@ -83,7 +83,8 @@ curl -s -H "Authorization: Bearer <token>" http://127.0.0.1:8787/health
 ```
 
 Environment variables (see `.env.example`): `DESKWEAVE_HOST`, `DESKWEAVE_PORT`,
-`DESKWEAVE_DATA_DIR`, `DESKWEAVE_LOG_LEVEL`, `DESKWEAVE_TOKEN`, plus
+`DESKWEAVE_DATA_DIR`, `DESKWEAVE_MCP_DATA_DIR`, `DESKWEAVE_LOG_LEVEL`,
+`DESKWEAVE_TOKEN`, `DESKWEAVE_AGENT_TOKEN`, plus
 `DESKWEAVE_BLENDER` for the Blender executable.
 
 `DESKWEAVE_HOST` must be a loopback address; anything else fails validation on
@@ -311,7 +312,7 @@ Codex reads MCP servers from `~/.codex/config.toml`:
 [mcp_servers.deskweave]
 command = "C:/absolute/path/to/DeskWeave/.venv/Scripts/python.exe"   # or .../.venv/bin/python
 args = ["-m", "deskweave_mcp_gateway"]
-env = { DESKWEAVE_DATA_DIR = "C:/Users/you/AppData/Roaming/deskweave-mcp", DESKWEAVE_BLENDER = "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" }
+env = { DESKWEAVE_DATA_DIR = "C:/Users/you/AppData/Roaming/app.deskweave.desktop", DESKWEAVE_AGENT_TOKEN = "same-agent-token-as-the-desktop-runtime", DESKWEAVE_BLENDER = "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" }
 startup_timeout_sec = 30
 tool_timeout_sec = 60
 ```
@@ -319,16 +320,26 @@ tool_timeout_sec = 60
 Notes:
 
 - Use absolute paths. Codex does not inherit the shell's working directory.
-- Point `DESKWEAVE_DATA_DIR` at a **separate** directory if you want the agent's
-  view (tasks, grants, artifacts) isolated from the desktop app's.
+- Point `DESKWEAVE_DATA_DIR` at the **same absolute directory** used by the
+  desktop Runtime. The default gateway reads its `runtime.json` and attaches to
+  that live process; it does not construct a second Runtime.
+- Set `DESKWEAVE_AGENT_TOKEN` in both processes. The Agent identity is stable as
+  `credential_id="agent"`, so its task ownership survives Runtime restarts and
+  token rotation for the same identity. The token is never written to
+  `runtime.json`, SQLite, logs or MCP stdout.
 - The agent can start and inspect a collection, but it **cannot confirm one**:
   there is no confirmation tool. The user confirms in the desktop UI.
+- For development isolation, pass `--standalone` and set
+  `DESKWEAVE_MCP_DATA_DIR` (default `.deskweave-mcp`). This directory must not
+  be shared with the desktop Runtime.
 - stdout is protocol-only; all diagnostics go to stderr. If you see JSON parse
   errors in Codex, check that nothing else writes to stdout.
 - Verify the wiring without Codex:
 
 ```bash
-uv run python -m deskweave_mcp_gateway   # then send an MCP initialize frame
+uv run python -m deskweave_mcp_gateway   # attaches to the running desktop Runtime
+# explicit isolated mode:
+DESKWEAVE_MCP_DATA_DIR=.deskweave-mcp uv run python -m deskweave_mcp_gateway --standalone
 ```
 
 or run the protocol tests: `uv run pytest tests/integration/test_mcp_stdio.py -v`.

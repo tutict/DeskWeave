@@ -11,6 +11,8 @@ from deskweave_runtime.persistence import (
     TaskRepository,
     WorkflowRunRepository,
 )
+from deskweave_runtime.persistence import database as database_module
+from deskweave_runtime.persistence.migrations import MIGRATIONS
 
 
 async def test_schema_version_is_latest(tmp_path: Path) -> None:
@@ -75,3 +77,71 @@ async def test_task_update_roundtrip(tmp_path: Path) -> None:
         assert updated.result == {"n": 1}
     finally:
         await db.close()
+
+
+async def test_task_owner_is_persisted_but_not_part_of_task_record(tmp_path: Path) -> None:
+    path = tmp_path / "owned.db"
+    db = Database(path)
+    await db.initialize()
+    try:
+        runs = WorkflowRunRepository(db)
+        await runs.create(WorkflowRunRecord(run_id="r-agent", workflow="reference"))
+        tasks = TaskRepository(db)
+        await tasks.create(
+            TaskRecord(task_id="t-agent", run_id="r-agent", name="agent task"),
+            owner_credential_id="agent",
+        )
+    finally:
+        await db.close()
+
+    reopened = Database(path)
+    await reopened.initialize()
+    try:
+        tasks = TaskRepository(reopened)
+        assert [task.task_id for task in await tasks.list(owner_credential_id="agent")] == [
+            "t-agent"
+        ]
+        assert await tasks.list(owner_credential_id="other") == []
+        assert [task.task_id for task in await tasks.list()] == ["t-agent"]
+        assert "owner_credential_id" not in (await tasks.get("t-agent")).model_dump(mode="json")
+        assert await reopened.schema_version() == 3
+    finally:
+        await reopened.close()
+
+
+async def test_v2_database_migration_keeps_existing_tasks_unowned(
+    tmp_path: Path, monkeypatch
+) -> None:
+    path = tmp_path / "v2.db"
+    monkeypatch.setattr(database_module, "MIGRATIONS", MIGRATIONS[:2])
+    old_db = Database(path)
+    await old_db.initialize()
+    runs = WorkflowRunRepository(old_db)
+    await runs.create(WorkflowRunRecord(run_id="r-old", workflow="reference"))
+    # Simulate a v2 writer, whose INSERT cannot mention the not-yet-existing column.
+    await old_db.execute(
+        "INSERT INTO task (task_id, run_id, name, status, created_at, updated_at, error, result)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "t-old",
+            "r-old",
+            "legacy task",
+            "pending",
+            "2026-01-01T00:00:00+00:00",
+            "2026-01-01T00:00:00+00:00",
+            None,
+            "{}",
+        ),
+    )
+    await old_db.close()
+
+    monkeypatch.setattr(database_module, "MIGRATIONS", MIGRATIONS)
+    upgraded = Database(path)
+    await upgraded.initialize()
+    try:
+        tasks = TaskRepository(upgraded)
+        assert await upgraded.schema_version() == 3
+        assert [task.task_id for task in await tasks.list()] == ["t-old"]
+        assert await tasks.list(owner_credential_id="agent") == []
+    finally:
+        await upgraded.close()
