@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import threading
 from pathlib import Path
 from typing import Any, ClassVar
@@ -60,6 +61,22 @@ PLUGIN = "lifecycle"
 
 
 # -- fixtures ----------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+async def _close_lifecycles_after_each_test(monkeypatch: pytest.MonkeyPatch):
+    created: list[PluginLifecycle] = []
+    constructor = PluginLifecycle
+
+    def track_lifecycle(*args: Any, **kwargs: Any) -> PluginLifecycle:
+        lifecycle = constructor(*args, **kwargs)
+        created.append(lifecycle)
+        return lifecycle
+
+    monkeypatch.setattr(sys.modules[__name__], "PluginLifecycle", track_lifecycle)
+    yield
+    for lifecycle in reversed(created):
+        await lifecycle.aclose()
 
 
 def _valid_payload() -> dict:
