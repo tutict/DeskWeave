@@ -127,12 +127,20 @@ async def test_cancel_and_confirm_are_not_exposed_to_agent(runtime: Runtime) -> 
         assert "cancel_reference_task" not in names
         assert "runtime_health" not in names
         assert not any("confirm" in name for name in names)
+        assert "list_active_plugins" in names
+        assert "invoke_plugin" in names
+        assert not any(
+            name in names
+            for name in ("import_plugin", "approve_plugin", "activate_plugin", "revoke_plugin")
+        )
         assert names == {
             "list_adapters",
             "list_capabilities",
             "list_tasks",
             "collect_reference_images",
             "get_reference_task",
+            "list_active_plugins",
+            "invoke_plugin",
         }
 
     await _with_session(runtime, body)

@@ -137,6 +137,20 @@ class ControlApiRuntime:
                 "runtime_protocol_error", "Runtime returned an invalid task view"
             ) from exc
 
+    async def list_plugins(self) -> dict[str, Any]:
+        _status, payload = await self._request_json("GET", "/plugins")
+        if not isinstance(payload.get("plugins"), list):
+            raise RuntimeApiError("runtime_protocol_error", "Runtime returned invalid plugins")
+        return payload
+
+    async def invoke_plugin(self, plugin_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", plugin_id) is None:
+            raise RuntimeApiError("plugin_not_found", "no such plugin")
+        _status, response = await self._request_json(
+            "POST", f"/plugins/{plugin_id}/invoke", {"payload": payload}
+        )
+        return response["result"]
+
     async def _request_json(
         self, method: str, route: str, body: Mapping[str, Any] | None = None
     ) -> tuple[int, dict[str, Any]]:

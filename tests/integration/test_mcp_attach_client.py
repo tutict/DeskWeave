@@ -69,6 +69,8 @@ async def test_attached_mcp_uses_agent_scopes_and_shared_runtime(
                         "list_tasks",
                         "collect_reference_images",
                         "get_reference_task",
+                        "list_active_plugins",
+                        "invoke_plugin",
                     }
 
                     adapters = await session.call_tool("list_adapters", {})

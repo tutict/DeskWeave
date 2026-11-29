@@ -36,6 +36,8 @@ async def test_protocol_initialize_list_and_call(runtime: Runtime) -> None:
                     "list_tasks",
                     "collect_reference_images",
                     "get_reference_task",
+                    "list_active_plugins",
+                    "invoke_plugin",
                 }
                 assert "runtime_health" not in names
                 assert "cancel_reference_task" not in names

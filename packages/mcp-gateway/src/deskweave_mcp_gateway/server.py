@@ -46,6 +46,8 @@ TOOL_ARGUMENTS: dict[str, frozenset[str]] = {
     "list_tasks": frozenset(),
     "collect_reference_images": frozenset({"query", "limit", "source"}),
     "get_reference_task": frozenset({"task_id"}),
+    "list_active_plugins": frozenset(),
+    "invoke_plugin": frozenset({"plugin_id", "payload"}),
 }
 
 
@@ -81,11 +83,15 @@ class _GatewayRuntime:
             self.list_tasks = runtime.list_tasks
             self.start_collection = runtime.start_collection
             self.get_view = runtime.get_view
+            self.list_plugins = runtime.list_plugins
+            self.invoke_plugin = runtime.invoke_plugin
         else:
             self.list_adapters = runtime.list_adapters
             self.list_tasks = runtime.workflow.list_tasks
             self.start_collection = self._start_local_collection
             self.get_view = runtime.references.get_view
+            self.list_plugins = runtime.plugins.list_plugins
+            self.invoke_plugin = runtime.plugins.invoke
 
     async def _start_local_collection(self, request: CollectionRequest) -> Any:
         assert isinstance(self._runtime, Runtime)
@@ -179,6 +185,28 @@ def build_server(runtime: Runtime | ControlApiRuntime, *, name: str = "deskweave
         except DeskWeaveError as exc:
             return _failure(exc)
         return json.dumps(_view_payload(view))
+
+    @server.tool(
+        name="list_active_plugins",
+        description="List plugins that are installed and inspectable. Only the desktop can approve or activate them.",
+    )
+    async def list_active_plugins() -> str:
+        try:
+            payload = await backend.list_plugins()
+        except DeskWeaveError as exc:
+            return _failure(exc)
+        return json.dumps(payload)
+
+    @server.tool(
+        name="invoke_plugin",
+        description="Invoke a plugin that the user approved and activated in this DeskWeave session.",
+    )
+    async def invoke_plugin(plugin_id: str, payload: dict[str, Any]) -> str:
+        try:
+            result = await backend.invoke_plugin(plugin_id, payload)
+        except DeskWeaveError as exc:
+            return _failure(exc)
+        return json.dumps(result)
 
     return server
 
