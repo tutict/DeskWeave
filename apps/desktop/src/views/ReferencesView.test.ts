@@ -1,6 +1,8 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { nextTick } from "vue";
 
+import { setLocale } from "../i18n";
 import type { TaskView } from "../lib/runtimeClient";
 
 vi.mock("../lib/runtimeClient", async (importOriginal) => {
@@ -114,6 +116,75 @@ async function mountWith(views: TaskView[]) {
   await flushPromises();
   return wrapper;
 }
+
+describe("reference localisation boundaries", () => {
+  it.each(["0", "21", "1.5", ""])(
+    "localises the invalid candidate count %j and prevents an invalid collection request",
+    async (invalidCount) => {
+      setLocale("zh-CN", { persist: false });
+      const wrapper = await mountWith([]);
+      await wrapper.get('input[name="query"]').setValue("anime reference");
+      await wrapper.get('input[name="limit"]').setValue(invalidCount);
+      expect(wrapper.text()).toContain("候选数量须为 1 到 20 之间的整数。");
+      expect(wrapper.get('input[name="limit"]').attributes("aria-invalid")).toBe("true");
+      const errorId = wrapper.get('input[name="limit"]').attributes("aria-describedby");
+      expect(errorId).toBeTruthy();
+      expect(wrapper.get(`[id="${errorId}"]`).text()).toContain("候选数量须为");
+      expect(wrapper.get('[data-test="submit"]').attributes("disabled")).toBeDefined();
+      await wrapper.get("form").trigger("submit");
+      expect(startCollectionMock).not.toHaveBeenCalled();
+      setLocale("en-US", { persist: false });
+      await nextTick();
+      expect(wrapper.text()).toContain("Choose a whole number between 1 and 20.");
+      await wrapper.get('input[name="limit"]').setValue("2");
+      expect(wrapper.get('input[name="limit"]').attributes("aria-invalid")).toBeUndefined();
+      expect(wrapper.get('[data-test="submit"]').attributes("disabled")).toBeUndefined();
+    },
+  );
+
+  it("relabels recovery actions while retaining the original record in closed details", async () => {
+    const view = waitingTask();
+    view.task.result = {
+      ...view.task.result,
+      recovery: { action: "resumed_partial_collection", detail: "downloaded files survived" },
+    };
+    setLocale("zh-CN", { persist: false });
+    const wrapper = await mountWith([view]);
+    const note = wrapper.get('[data-test="recovery-note"]');
+    expect(note.text()).toContain("已采集的图片可继续审阅");
+    expect(note.get("details").text()).toContain("downloaded files survived");
+    expect(note.get("details").attributes("open")).toBeUndefined();
+    setLocale("en-US", { persist: false });
+    await nextTick();
+    expect(note.text()).toContain("Collected images are ready for review");
+    expect(note.get("summary").text()).toBe("Details");
+  });
+
+  it("shows a translated failure and keeps its unknown code and diagnostic available", async () => {
+    const view = waitingTask();
+    view.task.status = "failed";
+    view.task.error = { code: "plugin_failure", message: "the plugin reported an unusual fault" };
+    setLocale("zh-CN", { persist: false });
+    const wrapper = await mountWith([view]);
+    const failure = wrapper.get(".error");
+    expect(failure.text()).toContain("未识别的错误码");
+    expect(failure.find("details").exists()).toBe(true);
+    expect(failure.get("details").text()).toContain("plugin_failure");
+    expect(failure.get("details").text()).toContain("the plugin reported an unusual fault");
+    expect(failure.get("details").attributes("open")).toBeUndefined();
+  });
+
+  it("localises preview errors and preserves their diagnostic tooltip", async () => {
+    previewMock.mockRejectedValueOnce(
+      new RuntimeApiError({ code: "preview_failed", message: "image bytes could not be read" }),
+    );
+    setLocale("zh-CN", { persist: false });
+    const wrapper = await mountWith([waitingTask(["art_1"])]);
+    const fallback = wrapper.get(".card__fallback p");
+    expect(fallback.text()).toBe("无法加载预览。");
+    expect(fallback.attributes("title")).toContain("image bytes could not be read");
+  });
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -282,8 +353,10 @@ describe("ReferencesView", () => {
 
     const produced = wrapper.get("[data-test='produced']");
     expect(produced.text()).toContain("blend artifact art_blend");
-    expect(produced.text()).toContain("4.0 KB");
-    expect(produced.text()).toContain("created 2026-10-20T10:01:01+00:00");
+    expect(produced.text()).toContain("4 KB");
+    const created = produced.get('time[datetime="2026-10-20T10:01:01+00:00"]');
+    expect(created.text()).toContain("2026");
+    expect(created.text()).not.toContain("+00:00");
     expect(produced.text()).toContain("application/x-blender");
     expect(produced.text()).toContain("1 object: AnimeRef_0");
     // A .blend is never offered as an inline image preview.
@@ -355,8 +428,10 @@ describe("ReferencesView", () => {
     const wrapper = await mountWith([recovered]);
 
     const note = wrapper.get("[data-test='recovery-note']");
-    expect(note.text()).toContain("resumed_partial_collection");
+    expect(note.text()).toContain("Collected images are ready for review");
+    expect(note.attributes("data-recovery-action")).toBe("resumed_partial_collection");
     expect(note.text()).toContain("2 downloaded image(s) survived");
+    expect(note.get("details").attributes("open")).toBeUndefined();
   });
 
   it("labels the failures block instead of printing a bare list", async () => {
@@ -393,7 +468,9 @@ describe("ReferencesView", () => {
     previewMock.mockRejectedValue(new Error("artifact file is missing"));
     const wrapper = await mountWith([waitingTask(["art_1"])]);
 
-    expect(wrapper.text()).toContain("artifact file is missing");
+    expect(wrapper.get(".card__fallback p").attributes("title")).toContain(
+      "artifact file is missing",
+    );
     expect(wrapper.findAll("img")).toHaveLength(0);
   });
 
@@ -432,6 +509,6 @@ describe("ReferencesView", () => {
     await flushPromises();
 
     expect(cancelTaskMock).toHaveBeenCalledWith("task_1");
-    expect(wrapper.text()).toContain("cancelled");
+    expect(wrapper.get('[data-status="cancelled"]').text()).toBe("Cancelled");
   });
 });

@@ -9,10 +9,9 @@
  * -----------
  * - Pluralised strings use vue-i18n's `one | other` form and are called as
  *   `t(key, { count }, count)`.
- * - Machine vocabulary coming from the runtime (task states, risks, error codes)
- *   is kept verbatim in `en-US`: those words appear in logs and the database, so
- *   translating them in the English UI would make cross-referencing harder.
- * - Interpolated values (`{timestamp}`, `{id}`, `{detail}`) are never translated.
+ * - Runtime identifiers stay in DOM attributes and diagnostics. Their visible
+ *   labels are translated in both languages.
+ * - User-authored names, paths and queries remain data, not translation keys.
  */
 const enUS = {
   common: {
@@ -22,10 +21,14 @@ const enUS = {
     loading: "Loading…",
     somethingWentWrong: "Something went wrong",
     unknownError: "unknown error",
+    details: "Details",
+    unknownTime: "Unknown time",
     units: {
       bytes: "{value} B",
       kilobytes: "{value} KB",
       megabytes: "{value} MB",
+      gigabytes: "{value} GB",
+      terabytes: "{value} TB",
     },
   },
 
@@ -33,6 +36,7 @@ const enUS = {
     tagline: "Local-first agent desktop infrastructure",
     runtime: "runtime",
     via: "via {source}",
+    connection: { http: "local connection", tauri: "desktop connection" },
     sections: "Sections",
     contactingRuntime: "Contacting the local runtime…",
     runtimeUnavailable: "Runtime unavailable",
@@ -40,6 +44,7 @@ const enUS = {
       overview: "Overview",
       tasks: "Tasks",
       references: "References",
+      plugins: "Plugins",
       logs: "Logs & preview",
       settings: "Settings",
     },
@@ -59,12 +64,90 @@ const enUS = {
     emptyTitle: "No adapters registered",
     emptyDescription:
       "Adapters appear here once the runtime registers them. Nothing is connected yet.",
+    builtins: {
+      browser: {
+        name: "Browser",
+        description: "Find reference images on the web and collect candidates for review.",
+        capabilities: {
+          collect_reference_images: {
+            name: "Collect reference images",
+            description:
+              "Search for candidate images. Downloads are saved locally for your review.",
+          },
+        },
+      },
+      blender: {
+        name: "Blender",
+        description: "Create reference planes in Blender from the images you select and confirm.",
+        capabilities: {
+          create_reference_plane: {
+            name: "Create reference planes",
+            description:
+              "Turn confirmed images into textured reference planes and save a .blend scene.",
+          },
+        },
+      },
+      wikimedia: {
+        name: "Wikimedia Commons",
+        description: "Find reference images on Wikimedia Commons with their licence information.",
+        capabilities: {
+          collect_reference_images: {
+            name: "Collect reference images",
+            description:
+              "Search Commons for image candidates and their licences, then save them locally.",
+          },
+        },
+      },
+      filesystem: {
+        name: "Filesystem",
+        description: "Read files and folders within the directories you have allowed.",
+        capabilities: {
+          list_dir: {
+            name: "List folder contents",
+            description: "List entries in an allowed folder.",
+          },
+          read_text: {
+            name: "Read text files",
+            description: "Read a UTF-8 text file in an allowed folder.",
+          },
+        },
+      },
+    },
+  },
+
+  runtime: {
+    components: {
+      database: "Database",
+      events: "Event bus",
+      permissions: "Permissions",
+      recovery: "Recovery",
+    },
+    messages: {
+      database_connected: "Connected",
+      database_unavailable: "The database is unavailable.",
+      event_subscribers: "{count} subscriber | {count} subscribers",
+      policy_active: "Permission policy enabled",
+      recovery_pending: "Recovery has not run yet.",
+      recovery_empty: "No interrupted tasks found.",
+      recovery_completed:
+        "Checked {count} interrupted task; errors: {failed}. | Checked {count} interrupted tasks; errors: {failed}.",
+    },
+    recoveryActions: {
+      never_started: "Task had not started",
+      collection_interrupted: "Collection was interrupted",
+      resumed_partial_collection: "Collected images are ready for review",
+      recorded_execution: "Recorded execution restored",
+      verified_output: "Existing output verified",
+      confirmation_required: "Confirmation is required again",
+      error: "Recovery needs attention",
+      unknown: "Task state checked",
+    },
   },
 
   tasks: {
     emptyTitle: "No workflow tasks yet",
-    emptyDescription:
-      "Tasks created by a workflow run will be listed here. Phase 0 does not run workflows yet.",
+    emptyDescription: "Your workflow tasks will appear here when you create them.",
+    referenceName: "Collect reference images: {query}",
     columnTask: "Task",
     columnStatus: "Status",
     columnRun: "Run",
@@ -72,15 +155,48 @@ const enUS = {
   },
 
   logs: {
-    title: "Execution logs and preview (placeholder)",
+    title: "Execution logs and preview",
     description:
-      "Execution records and the Blender preview will be shown here. It is not implemented in Phase 0.",
+      "Execution records and output previews will appear here. This page is still being developed.",
+  },
+
+  plugins: {
+    title: "WASM plugins",
+    description:
+      "Import local plugins, review their requested host capabilities, approve an exact subset, and activate them for this app session.",
+    importLabel: "Local plugin package",
+    importPlaceholder: "Choose a folder containing one manifest and one .wasm module",
+    chooseFolder: "Choose folder and import",
+    dialogTitle: "Import a WASM plugin",
+    importing: "Importing…",
+    desktopOnly: "Plugin folders can only be imported in the DeskWeave desktop app.",
+    loading: "Loading plugins…",
+    emptyTitle: "No local plugins",
+    emptyDescription: "Import a plugin folder to inspect and approve it here.",
+    id: "Plugin id",
+    version: "Version",
+    hash: "Content hash",
+    publisherNotice:
+      "Publisher identity is not verified. The hash proves content, not who published it.",
+    requested: "Requested host capabilities",
+    saveApproval: "Save approval",
+    activate: "Activate this session",
+    revoke: "Revoke",
+    uninstall: "Uninstall",
+    states: {
+      installed: "Installed",
+      approved: "Approved",
+      active: "Active",
+      revoked: "Revoked",
+      uninstalled: "Uninstalled",
+      discovered: "Discovered",
+      unknown: "Unknown state",
+    },
   },
 
   settings: {
     runtimeTitle: "Runtime",
-    runtimeDescription:
-      "These values are reported by the local runtime. They are read-only in Phase 0.",
+    runtimeDescription: "These values are reported by the local runtime and are read-only.",
     version: "Version",
     schemaVersion: "Schema version",
     database: "Database",
@@ -97,6 +213,7 @@ const enUS = {
     searchQuery: "Search query",
     searchPlaceholder: "e.g. anime character turnaround sheet",
     candidatesLabel: "Candidates",
+    limitInvalid: "Choose a whole number between {min} and {max}.",
     collect: "Collect references",
     working: "Working…",
     loadingTasks: "Loading tasks…",
@@ -107,7 +224,7 @@ const enUS = {
     candidateCount: "{count} candidate | {count} candidates",
     updatedAt: "updated {timestamp}",
     collecting: "Collecting and downloading candidates…",
-    recoveryNote: "Recovered after an interruption ({action}) — {detail}",
+    recoveryNote: "Recovered after an interruption: {action}.",
     failuresHead: "{count} candidate could not be saved | {count} candidates could not be saved",
     selectHint:
       "Select the images this task should use. Confirming runs Blender once for this selection.",
@@ -131,7 +248,7 @@ const enUS = {
     openInBlender: "Open in Blender",
     missingArtifact:
       "The scene was recorded as {id} but that artifact is no longer in the store, so it cannot be opened.",
-    blendWarning: "The scene was produced but could not be registered: {detail}",
+    blendWarning: "The scene was produced but could not be registered in the artifact store.",
     untitledCandidate: "Untitled candidate",
     select: "Select {title}",
     deselect: "Deselect {title}",
@@ -141,35 +258,36 @@ const enUS = {
 
   /**
    * Runtime vocabulary (task states, health states, adapter states, risk
-   * levels). `en-US` deliberately maps every key to itself; `zh-CN` supplies a
-   * readable label. Unknown values are rendered verbatim by `statusLabel()`.
+   * levels). Both locales use readable labels. Original codes stay in attributes.
    */
   status: {
-    ok: "ok",
-    degraded: "degraded",
-    error: "error",
-    connected: "connected",
-    connecting: "connecting",
-    disconnected: "disconnected",
-    running: "running",
-    pending: "pending",
-    waiting_for_confirmation: "waiting_for_confirmation",
-    succeeded: "succeeded",
-    failed: "failed",
-    cancelled: "cancelled",
-    unknown: "unknown",
-    not_configured: "not_configured",
-    read_only: "read_only",
-    low: "low",
-    moderate: "moderate",
-    high: "high",
-    critical: "critical",
+    ok: "OK",
+    degraded: "Degraded",
+    error: "Error",
+    connected: "Connected",
+    connecting: "Connecting",
+    disconnected: "Disconnected",
+    disconnecting: "Disconnecting",
+    running: "Running",
+    pending: "Pending",
+    waiting_for_confirmation: "Awaiting confirmation",
+    succeeded: "Succeeded",
+    failed: "Failed",
+    cancelled: "Cancelled",
+    stopped: "Stopped",
+    unknown: "Unknown",
+    unrecognized: "Unknown state",
+    not_configured: "Not configured",
+    read_only: "Read only",
+    low: "Low",
+    moderate: "Moderate",
+    high: "High",
+    critical: "Critical",
   },
 
   errors: {
     unavailable: "The local runtime is unavailable.",
-    unknown: "Unexpected error: {detail}",
-    detail: "({detail})",
+    unknown: "An unexpected error occurred.",
     codeUnknown: "The request failed with an unrecognised error code ({code}).",
     codes: {
       deskweave_error: "The runtime reported an internal error.",
@@ -184,6 +302,7 @@ const enUS = {
       adapter_execution_error: "An adapter failed while executing.",
       adapter_timeout_error: "An adapter operation timed out.",
       permission_denied: "This operation is not permitted.",
+      insufficient_scope: "This connection does not have permission to access this resource.",
       unsafe_resource: "The resource was rejected by the safety checks.",
       browser_access_denied: "The site refused automated access. Open it manually and try again.",
       not_implemented: "This feature is not implemented yet.",

@@ -158,7 +158,17 @@ root, revocation, key rotation, and an upgrade policy that cannot be replayed.
 Bolting a self-signed key onto the current flow would produce a green badge and
 no additional guarantee, which is worse than the gap.
 
-## 9. Evidence
+## 9. Desktop import boundary
+
+The desktop opens the folder picker from a Rust Tauri command and passes the
+selected directory directly to the authenticated Runtime. The directory path
+does not enter the WebView or an Agent response. The generic WebView-to-Runtime
+bridge rejects `POST /plugins/import`; only the dedicated Rust import command
+can use that route. Agents may inspect plugin summaries and invoke a plugin that
+the user approved and activated, but cannot choose a source folder or make
+lifecycle decisions.
+
+## 10. Evidence
 
 Unit (`tests/unit/test_wasm_integrity.py`, 23 tests): path shapes, symlink,
 streamed vs in-memory hashing, install idempotency, conflict refusal, atomic write

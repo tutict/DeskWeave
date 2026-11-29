@@ -56,6 +56,26 @@ async def test_health_reports_registered_adapters(runtime: Runtime) -> None:
     assert "echo" in health.adapters[0].capabilities
 
 
+async def test_health_carries_language_neutral_messages(runtime: Runtime) -> None:
+    health = await runtime.health()
+    components = {component["name"]: component for component in health.model_dump()["components"]}
+    assert components["events"].get("detail_code") == "event_subscribers"
+    assert components["events"].get("detail_params") == {"count": 0}
+    assert components["permissions"].get("detail_code") == "policy_active"
+    assert components["database"].get("detail_code") == "database_connected"
+    assert components["database"]["detail"] == health.database_path
+
+
+async def test_health_distinguishes_pending_and_empty_recovery(runtime: Runtime) -> None:
+    before = await runtime.health()
+    recovery_before = next(item for item in before.model_dump()["components"] if item["name"] == "recovery")
+    assert recovery_before.get("detail_code") == "recovery_pending"
+    await runtime.recover()
+    after = await runtime.health()
+    recovery_after = next(item for item in after.model_dump()["components"] if item["name"] == "recovery")
+    assert recovery_after.get("detail_code") == "recovery_empty"
+
+
 async def test_duplicate_adapter_registration_raises(runtime: Runtime) -> None:
     from deskweave_contracts import ConflictError
 

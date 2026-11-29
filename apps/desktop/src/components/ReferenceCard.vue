@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { formatBytes } from "../i18n";
 import type { ArtifactView } from "../lib/runtimeClient";
 
 const props = defineProps<{
@@ -9,6 +10,7 @@ const props = defineProps<{
   selected: boolean;
   preview?: string;
   previewError?: string;
+  previewErrorDetail?: string | null;
   loading?: boolean;
   disabled?: boolean;
 }>();
@@ -23,19 +25,10 @@ const title = computed(
 
 const dimensions = computed(() => {
   const { width, height } = props.artifact.metadata;
-  // Pixel dimensions are a technical fact, not a quantity to be localised.
-  return width && height ? `${width} × ${height}` : null;
+  return width && height ? `${n(width, "integer")} × ${n(height, "integer")}` : null;
 });
 
-const sizeLabel = computed(() => {
-  const bytes = props.artifact.size_bytes;
-  if (bytes === null || bytes === undefined) return null;
-  if (bytes < 1024) return t("common.units.bytes", { value: bytes });
-  if (bytes < 1024 * 1024) {
-    return t("common.units.kilobytes", { value: n(bytes / 1024, "integer") });
-  }
-  return t("common.units.megabytes", { value: n(bytes / (1024 * 1024), "decimal1") });
-});
+const sizeLabel = computed(() => formatBytes(props.artifact.size_bytes));
 
 const sourceHost = computed(() => {
   const url = props.artifact.metadata.source_page ?? props.artifact.metadata.original_url;
@@ -66,7 +59,7 @@ const sourceHref = computed(() => props.artifact.metadata.source_page ?? null);
       <img v-if="preview" :src="preview" :alt="title" loading="lazy" />
       <div v-else-if="previewError" class="card__fallback">
         <span aria-hidden="true">⚠</span>
-        <p>{{ previewError }}</p>
+        <p :title="previewErrorDetail ?? undefined">{{ previewError }}</p>
       </div>
       <div v-else class="card__fallback card__fallback--loading">
         <span class="spinner" aria-hidden="true"></span>

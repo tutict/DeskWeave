@@ -27,6 +27,7 @@ fn resolve_data_dir(app: &tauri::AppHandle) -> PathBuf {
 
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = resolve_data_dir(app.handle());
             if let Err(err) = std::fs::create_dir_all(&data_dir) {
@@ -50,6 +51,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             bridge::runtime_request,
+            bridge::import_plugin,
             bridge::runtime_status,
             bridge::artifact_preview
         ])

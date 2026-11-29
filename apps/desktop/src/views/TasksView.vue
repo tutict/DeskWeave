@@ -3,6 +3,8 @@ import { useI18n } from "vue-i18n";
 
 import EmptyState from "../components/EmptyState.vue";
 import StatusBadge from "../components/StatusBadge.vue";
+import { formatEventTime } from "../i18n";
+import { taskName } from "../i18n/presentation";
 import type { TaskRecord } from "../lib/runtimeClient";
 
 defineProps<{ tasks: TaskRecord[] }>();
@@ -29,12 +31,16 @@ const { t } = useI18n();
       <tbody>
         <tr v-for="task in tasks" :key="task.task_id">
           <td>
-            <div>{{ task.name }}</div>
+            <div>{{ taskName(task) }}</div>
             <span class="mono muted">{{ task.task_id }}</span>
           </td>
           <td><StatusBadge :status="task.status" /></td>
           <td class="mono muted">{{ task.run_id }}</td>
-          <td class="muted">{{ task.updated_at }}</td>
+          <td class="muted">
+            <time :datetime="task.updated_at" :title="task.updated_at">{{
+              formatEventTime(task.updated_at)
+            }}</time>
+          </td>
         </tr>
       </tbody>
     </table>

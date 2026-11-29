@@ -5,16 +5,18 @@ import { useI18n } from "vue-i18n";
 import ErrorState from "./components/ErrorState.vue";
 import LoadingState from "./components/LoadingState.vue";
 import StatusBadge from "./components/StatusBadge.vue";
-import { appErrorMessage } from "./i18n/errors";
+import { appErrorDetails, appErrorMessage } from "./i18n/errors";
+import { connectionLabel } from "./i18n/presentation";
 import { connectionSource } from "./lib/runtimeClient";
 import { useRuntime } from "./lib/useRuntime";
 import LogsView from "./views/LogsView.vue";
 import OverviewView from "./views/OverviewView.vue";
 import ReferencesView from "./views/ReferencesView.vue";
+import PluginsView from "./views/PluginsView.vue";
 import SettingsView from "./views/SettingsView.vue";
 import TasksView from "./views/TasksView.vue";
 
-type TabId = "overview" | "tasks" | "references" | "logs" | "settings";
+type TabId = "overview" | "tasks" | "references" | "plugins" | "logs" | "settings";
 
 const { t } = useI18n();
 
@@ -27,6 +29,7 @@ const tabs = computed<readonly { id: TabId; label: string }[]>(() => [
   { id: "overview", label: t("app.tabs.overview") },
   { id: "tasks", label: t("app.tabs.tasks") },
   { id: "references", label: t("app.tabs.references") },
+  { id: "plugins", label: t("app.tabs.plugins") },
   { id: "logs", label: t("app.tabs.logs") },
   { id: "settings", label: t("app.tabs.settings") },
 ]);
@@ -53,7 +56,9 @@ onMounted(refresh);
       <div class="topbar__status">
         <span class="muted">{{ t("app.runtime") }}</span>
         <StatusBadge :status="runtimeState" />
-        <span class="muted">{{ t("app.via", { source }) }}</span>
+        <span class="muted" :title="source">{{
+          t("app.via", { source: connectionLabel(source) })
+        }}</span>
         <button type="button" class="refresh" :disabled="state === 'loading'" @click="refresh">
           {{ t("common.refresh") }}
         </button>
@@ -75,19 +80,21 @@ onMounted(refresh);
       </nav>
 
       <main class="content">
-        <LoadingState v-if="state === 'loading'" :message="t('app.contactingRuntime')" />
+        <SettingsView v-if="active === 'settings'" :health="health" />
+        <LoadingState v-else-if="state === 'loading'" :message="t('app.contactingRuntime')" />
         <ErrorState
           v-else-if="state === 'error'"
           :title="t('app.runtimeUnavailable')"
           :message="appErrorMessage(error)"
+          :detail="appErrorDetails(error)"
           @retry="refresh"
         />
         <template v-else>
           <OverviewView v-if="active === 'overview'" :health="health" :adapters="adapters" />
           <TasksView v-else-if="active === 'tasks'" :tasks="tasks" />
           <ReferencesView v-else-if="active === 'references'" />
+          <PluginsView v-else-if="active === 'plugins'" />
           <LogsView v-else-if="active === 'logs'" />
-          <SettingsView v-else :health="health" />
         </template>
       </main>
     </div>

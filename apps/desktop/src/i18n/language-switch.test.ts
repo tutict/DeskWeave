@@ -27,14 +27,21 @@ vi.mock("../lib/runtimeClient", async (importOriginal) => {
   };
 });
 
-import { confirmSelection, fetchTaskViews, RuntimeApiError } from "../lib/runtimeClient";
-import { setLocale } from "./index";
+import {
+  confirmSelection,
+  fetchHealth,
+  fetchTaskViews,
+  RuntimeApiError,
+  RuntimeUnavailableError,
+} from "../lib/runtimeClient";
+import { LOCALE_STORAGE_KEY, setLocale } from "./index";
 import App from "../App.vue";
 import type { TaskView } from "../lib/runtimeClient";
 import ReferencesView from "../views/ReferencesView.vue";
 
 const fetchTaskViewsMock = fetchTaskViews as Mock;
 const confirmSelectionMock = confirmSelection as Mock;
+const fetchHealthMock = fetchHealth as Mock;
 
 function waitingTask(): TaskView {
   return {
@@ -74,13 +81,37 @@ beforeEach(() => {
 });
 
 describe("switching language while the app is running", () => {
+  it("keeps the language picker usable when the runtime is offline", async () => {
+    fetchHealthMock.mockRejectedValueOnce(new RuntimeUnavailableError("runtime is not running"));
+    const wrapper = mount(App);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("The local runtime is unavailable.");
+    const nav = wrapper.findAll(".nav-item");
+    await nav[5]!.trigger("click");
+    await wrapper.get("[data-test='locale-select']").setValue("zh-CN");
+
+    expect(wrapper.text()).toContain("界面语言");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("zh-CN");
+    expect(wrapper.findAll(".nav-item").map((button) => button.element)).toEqual(
+      nav.map((button) => button.element),
+    );
+
+    await nav[0]!.trigger("click");
+    expect(wrapper.text()).toContain("本地运行时不可用。");
+    expect(wrapper.get("details").text()).toContain("runtime is not running");
+    expect(wrapper.text()).not.toContain("The local runtime is unavailable.");
+    wrapper.unmount();
+  });
+
   it("relabels the shell in place, without a reload or a remount", async () => {
     const wrapper = mount(App);
     await flushPromises();
 
     expect(wrapper.text()).toContain("Overview");
     expect(wrapper.text()).toContain("Local-first agent desktop infrastructure");
-    expect(wrapper.findAll(".nav-item")).toHaveLength(5);
+    expect(wrapper.findAll(".nav-item")).toHaveLength(6);
     expect(document.documentElement.lang).toBe("en-US");
 
     setLocale("zh-CN", { persist: false });
@@ -89,7 +120,7 @@ describe("switching language while the app is running", () => {
     expect(wrapper.text()).toContain("概览");
     expect(wrapper.text()).toContain("本地优先的智能体桌面基础设施");
     expect(wrapper.text()).not.toContain("Overview");
-    expect(wrapper.findAll(".nav-item")).toHaveLength(5);
+    expect(wrapper.findAll(".nav-item")).toHaveLength(6);
     expect(document.documentElement.lang).toBe("zh-CN");
   });
 

@@ -1,12 +1,22 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AdapterList from "../components/AdapterList.vue";
+import TechnicalDetails from "../components/TechnicalDetails.vue";
+import { componentLabel, componentPresentation } from "../i18n/presentation";
 import type { AdapterDescriptor, RuntimeHealth } from "../lib/runtimeClient";
 
-defineProps<{ health: RuntimeHealth | null; adapters: AdapterDescriptor[] }>();
+const props = defineProps<{ health: RuntimeHealth | null; adapters: AdapterDescriptor[] }>();
 
 const { t, n } = useI18n();
+const components = computed(() =>
+  (props.health?.components ?? []).map((component) => ({
+    ...component,
+    label: componentLabel(component.name),
+    ...componentPresentation(component),
+  })),
+);
 </script>
 
 <template>
@@ -15,7 +25,12 @@ const { t, n } = useI18n();
       <header class="card__header">
         <h2>{{ t("overview.healthTitle") }}</h2>
         <span class="card__meta">
-          {{ t("overview.healthMeta", { version: health.version, schema: health.schema_version }) }}
+          {{
+            t("overview.healthMeta", {
+              version: health.version,
+              schema: n(health.schema_version, "integer"),
+            })
+          }}
         </span>
       </header>
       <dl class="facts">
@@ -31,9 +46,12 @@ const { t, n } = useI18n();
         </div>
       </dl>
       <ul class="components">
-        <li v-for="component in health.components" :key="component.name">
-          <span>{{ component.name }}</span>
-          <span class="mono muted">{{ component.detail }}</span>
+        <li v-for="component in components" :key="component.name" :data-component="component.name">
+          <span>{{ component.label }}</span>
+          <div class="muted">
+            <span>{{ component.message }}</span>
+            <TechnicalDetails :detail="component.diagnostic" />
+          </div>
         </li>
       </ul>
     </article>
@@ -42,7 +60,13 @@ const { t, n } = useI18n();
       <header class="card__header">
         <h2>{{ t("overview.adaptersTitle") }}</h2>
         <span class="card__meta">
-          {{ t("overview.adaptersRegistered", { count: adapters.length }) }}
+          {{
+            t(
+              "overview.adaptersRegistered",
+              { count: n(adapters.length, "integer") },
+              adapters.length,
+            )
+          }}
         </span>
       </header>
       <AdapterList :adapters="adapters" />

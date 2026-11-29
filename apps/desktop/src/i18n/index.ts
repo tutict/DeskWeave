@@ -45,10 +45,12 @@ export const i18n = createI18n({
   numberFormats: {
     "en-US": {
       integer: { style: "decimal", maximumFractionDigits: 0 },
+      decimal: { style: "decimal", maximumFractionDigits: 1 },
       decimal1: { style: "decimal", minimumFractionDigits: 1, maximumFractionDigits: 1 },
     },
     "zh-CN": {
       integer: { style: "decimal", maximumFractionDigits: 0 },
+      decimal: { style: "decimal", maximumFractionDigits: 1 },
       decimal1: { style: "decimal", minimumFractionDigits: 1, maximumFractionDigits: 1 },
     },
   },
@@ -60,6 +62,7 @@ export const i18n = createI18n({
         day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
+        second: "2-digit",
         hour12: true,
       },
     },
@@ -70,6 +73,7 @@ export const i18n = createI18n({
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
+        second: "2-digit",
         hour12: false,
       },
     },
@@ -80,7 +84,7 @@ export const i18n = createI18n({
   fallbackWarn: false,
 });
 
-type UntypedTranslate = (key: string, named?: Record<string, unknown>) => string;
+type UntypedTranslate = (key: string, named?: Record<string, unknown>, plural?: number) => string;
 
 /**
  * Untyped entry point for *dynamic* keys.
@@ -113,26 +117,55 @@ export function setLocale(locale: SupportedLocale, options: { persist?: boolean 
 /**
  * Label for a runtime vocabulary value (task state, health state, risk level).
  *
- * Unknown values are returned verbatim: a state added to the runtime must show
- * up as itself, never as a missing-key string.
+ * Unknown states have a translated fallback; the badge retains their protocol
+ * value in ``data-status`` and its tooltip.
  */
 export function statusLabel(status: string): string {
   const key = `status.${status}`;
-  return i18n.global.te(key) ? translateMessage(key) : status;
+  return Object.hasOwn(enUS.status, status)
+    ? translateMessage(key)
+    : translateMessage("status.unrecognized");
+}
+
+/** Translate a plugin lifecycle value without exposing unknown key paths. */
+export function pluginStateLabel(state: string): string {
+  const key = `plugins.states.${state}`;
+  return Object.hasOwn(enUS.plugins.states, state)
+    ? translateMessage(key)
+    : translateMessage("plugins.states.unknown");
 }
 
 /**
- * Format a user-facing *event* time in the active locale.
- *
- * Record timestamps (`created_at`, `updated_at`) are deliberately left as ISO
- * 8601 in the UI: they are cross-referenced with logs and the database, where a
- * localised "Oct 20, 10:01" would be less precise, not more. Event times the user
- * acted on (a confirmation) are rendered for humans.
+ * Format a timestamp in the active locale, including seconds. Components keep
+ * original ISO values in ``time[datetime]`` and tooltips for precise inspection.
  */
 export function formatEventTime(value: string): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return translateMessage("common.unknownTime");
   return i18n.global.d(date, "short") as string;
+}
+
+/** Use the same numeric formatting and size units for cards and produced files. */
+export function formatBytes(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return translateMessage("references.sizeUnknown");
+  }
+  const units = ["bytes", "kilobytes", "megabytes", "gigabytes", "terabytes"] as const;
+  let amount = value;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit += 1;
+  }
+  return translateMessage(`common.units.${units[unit]}`, {
+    value: i18n.global.n(amount, unit === 0 ? "integer" : "decimal"),
+  });
+}
+
+export function formatList(values: readonly string[]): string {
+  return new Intl.ListFormat(currentLocale(), { style: "short", type: "conjunction" }).format(
+    values,
+  );
 }
 
 applyDocumentLanguage(currentLocale());

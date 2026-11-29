@@ -30,7 +30,9 @@ const tone = computed(() => {
 </script>
 
 <template>
-  <span class="badge" :class="`badge--${tone}`" :data-status="status">{{ label }}</span>
+  <span class="badge" :class="`badge--${tone}`" :data-status="status" :title="status">{{
+    label
+  }}</span>
 </template>
 
 <style scoped>
@@ -40,7 +42,6 @@ const tone = computed(() => {
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: lowercase;
   border: 1px solid transparent;
 }
 .badge--ok {

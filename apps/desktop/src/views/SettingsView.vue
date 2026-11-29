@@ -6,7 +6,7 @@ import type { RuntimeHealth } from "../lib/runtimeClient";
 
 defineProps<{ health: RuntimeHealth | null }>();
 
-const { t, locale } = useI18n();
+const { t, n, locale } = useI18n();
 
 /**
  * Persist the choice and apply it.
@@ -47,7 +47,7 @@ function onLanguageChange(event: Event): void {
         </div>
         <div>
           <dt>{{ t("settings.schemaVersion") }}</dt>
-          <dd class="mono">{{ health.schema_version }}</dd>
+          <dd class="mono">{{ n(health.schema_version, "integer") }}</dd>
         </div>
         <div>
           <dt>{{ t("settings.database") }}</dt>

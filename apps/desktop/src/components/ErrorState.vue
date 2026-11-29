@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
-defineProps<{ title?: string; message: string }>();
+import TechnicalDetails from "./TechnicalDetails.vue";
+
+defineProps<{ title?: string; message: string; detail?: string | null }>();
 defineEmits<{ retry: [] }>();
 
 const { t } = useI18n();
@@ -11,6 +13,7 @@ const { t } = useI18n();
   <div class="state state--error" role="alert">
     <h3>{{ title ?? t("common.somethingWentWrong") }}</h3>
     <p>{{ message }}</p>
+    <TechnicalDetails :detail="detail" />
     <button type="button" @click="$emit('retry')">{{ t("common.retry") }}</button>
   </div>
 </template>

@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import EmptyState from "./EmptyState.vue";
 import StatusBadge from "./StatusBadge.vue";
 import type { AdapterDescriptor } from "../lib/runtimeClient";
+import { adapterText, capabilityText } from "../i18n/presentation";
 
 defineProps<{ adapters: AdapterDescriptor[] }>();
 
@@ -17,17 +18,26 @@ const { t } = useI18n();
     :description="t('adapters.emptyDescription')"
   />
   <ul v-else class="adapters">
-    <li v-for="adapter in adapters" :key="adapter.adapter_id" class="adapter">
+    <li
+      v-for="adapter in adapters"
+      :key="adapter.adapter_id"
+      class="adapter"
+      :data-adapter-id="adapter.adapter_id"
+    >
       <div class="adapter__head">
-        <strong>{{ adapter.name }}</strong>
-        <span class="mono muted">{{ adapter.adapter_id }} · v{{ adapter.version }}</span>
+        <strong :title="adapter.adapter_id">{{ adapterText(adapter, "name") }}</strong>
+        <span class="mono muted">v{{ adapter.version }}</span>
       </div>
-      <p class="adapter__desc">{{ adapter.description }}</p>
+      <p class="adapter__desc">{{ adapterText(adapter, "description") }}</p>
       <ul class="capabilities">
         <li v-for="capability in adapter.capabilities" :key="capability.name">
           <StatusBadge :status="capability.risk" />
-          <span class="mono">{{ capability.name }}</span>
-          <span class="muted">{{ capability.description }}</span>
+          <span :data-capability="capability.name" :title="capability.name">{{
+            capabilityText(adapter.adapter_id, capability, "name")
+          }}</span>
+          <span class="muted">{{
+            capabilityText(adapter.adapter_id, capability, "description")
+          }}</span>
         </li>
       </ul>
     </li>

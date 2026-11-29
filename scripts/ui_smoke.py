@@ -156,9 +156,10 @@ def main() -> int:
             print(f"candidates rendered: {expected_cards}")
             assert expected_cards > 0, "no candidates rendered"
             page.wait_for_function(
-                '() => document.querySelectorAll("img").length > 0', timeout=60_000
+                "() => document.querySelectorAll('[data-test^=\"card-\"] img').length > 0",
+                timeout=60_000,
             )
-            images = page.locator("img").count()
+            images = cards.locator("img").count()
             print(f"previews rendered: {images}")
 
             page.screenshot(path=str(OUTPUT_DIR / "ui-smoke-candidates.png"), full_page=True)

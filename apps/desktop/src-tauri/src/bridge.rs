@@ -11,11 +11,13 @@
 //! space with `..`, `%2f` or a scheme.
 
 use std::io::Read;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+use tauri_plugin_dialog::DialogExt;
 
 /// Largest request body forwarded to the runtime. Every body is a small JSON object.
 const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -78,6 +80,10 @@ pub fn is_allowed(method: &str, path: &str) -> bool {
         // "Show in folder" / "Open in Blender": the runtime resolves the artifact
         // and performs the launch, the webview only names an id and an action.
         ("POST", ["artifacts", id, "open"]) => is_id(id),
+        ("GET", ["plugins"]) => true,
+        ("POST", ["plugins", id, "approve" | "activate" | "revoke" | "uninstall" | "invoke"]) => {
+            is_id(id)
+        }
         _ => false,
     }
 }
@@ -139,6 +145,25 @@ impl RuntimeBridge {
                 "runtime route {method} {path:?} is not allowed"
             )));
         }
+        self.request_route(method, path, body)
+    }
+
+    /// Import only a folder selected by the native dialog command. The path is
+    /// passed directly to the Runtime and never returned to the webview.
+    pub fn import_plugin_directory(&self, directory: &Path) -> Result<Value, BridgeError> {
+        let directory = directory
+            .to_str()
+            .ok_or_else(|| BridgeError::local("the selected folder path is not valid Unicode"))?;
+        let body = serde_json::json!({ "directory": directory });
+        self.request_route("POST", "/plugins/import", Some(&body))
+    }
+
+    fn request_route(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, BridgeError> {
         let url = self.url_for(path)?;
         let timeout = if path.contains("/confirm") {
             CONFIRM_TIMEOUT
@@ -315,6 +340,30 @@ pub async fn runtime_request(
 }
 
 #[tauri::command]
+pub async fn import_plugin(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    title: String,
+) -> Result<Option<Value>, BridgeError> {
+    let selected = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title(title).blocking_pick_folder()
+    })
+    .await
+    .map_err(|err| BridgeError::local(format!("folder picker task failed: {err}")))?;
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let directory = selected
+        .into_path()
+        .map_err(|_| BridgeError::local("the selected folder is not a local path"))?;
+    let bridge = state.bridge.clone();
+    tauri::async_runtime::spawn_blocking(move || bridge.import_plugin_directory(&directory))
+        .await
+        .map_err(|err| BridgeError::local(format!("plugin import task failed: {err}")))?
+        .map(Some)
+}
+
+#[tauri::command]
 pub async fn artifact_preview(
     state: tauri::State<'_, crate::AppState>,
     artifact_id: String,
@@ -376,6 +425,7 @@ mod tests {
         assert!(!is_allowed("GET", "/tasks/task_abc/confirm"));
         assert!(!is_allowed("GET", "http://evil.example/health"));
         assert!(!is_allowed("POST", "/tasks/task_abc/run"));
+        assert!(!is_allowed("POST", "/plugins/import"));
     }
 
     #[test]

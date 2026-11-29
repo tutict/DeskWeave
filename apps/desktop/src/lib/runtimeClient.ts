@@ -16,6 +16,8 @@ export interface ComponentHealth {
   name: string;
   state: string;
   detail: string;
+  detail_code?: string | null;
+  detail_params?: Record<string, number>;
 }
 
 export interface AdapterHealth {
@@ -89,6 +91,44 @@ export interface ArtifactView {
 export interface TaskView {
   task: TaskRecord;
   artifacts: ArtifactView[];
+}
+
+export interface PluginCapabilityView {
+  available: boolean;
+  description: string;
+  scope?: string;
+  risk?: string;
+  parameters_schema?: Record<string, unknown>;
+  requested: boolean;
+  approved: boolean;
+}
+
+export interface PluginView {
+  plugin_id: string;
+  name: string;
+  description: string;
+  version: string;
+  interface_version: number;
+  state: string;
+  pin_state: string;
+  sha256: string | null;
+  approved_sha256: string | null;
+  requested_capabilities: string[];
+  approved_capabilities: string[];
+  capability_catalog: Record<string, PluginCapabilityView>;
+  input_schema: Record<string, unknown>;
+  output_schema: Record<string, unknown>;
+  approval_in_force: boolean;
+  active_this_session: boolean;
+  drift: {
+    ok: boolean;
+    reason: string;
+    added: string[];
+    dropped: string[];
+    unused: string[];
+  } | null;
+  publisher_verified: boolean;
+  last_event: string | null;
 }
 
 export interface CandidateFailure {
@@ -254,6 +294,63 @@ export function confirmSelection(
 
 export function cancelTask(taskId: string): Promise<TaskView> {
   return request<TaskView>("POST", `/tasks/${taskId}/cancel`, {});
+}
+
+export function fetchPlugins(): Promise<{
+  plugins: PluginView[];
+  publisher_verification: string;
+}> {
+  return request("GET", "/plugins");
+}
+
+export async function importPlugin(title: string): Promise<{ plugin: PluginView } | null> {
+  const invoke = tauriInvoke();
+  if (!invoke) {
+    throw new RuntimeApiError(
+      { code: "not_implemented", message: "plugin import requires the desktop app" },
+      501,
+    );
+  }
+  try {
+    return (await invoke("import_plugin", { title })) as { plugin: PluginView } | null;
+  } catch (error) {
+    if (isApiErrorShape(error)) {
+      throw new RuntimeApiError(error, (error as { status?: number }).status ?? 0);
+    }
+    throw new RuntimeUnavailableError(
+      `the desktop shell could not import the plugin: ${String(error)}`,
+      error,
+    );
+  }
+}
+
+export function approvePlugin(
+  pluginId: string,
+  capabilities: string[],
+): Promise<{ plugin: PluginView }> {
+  return request("POST", `/plugins/${pluginId}/approve`, { capabilities });
+}
+
+export function activatePlugin(pluginId: string): Promise<{ plugin: PluginView }> {
+  return request("POST", `/plugins/${pluginId}/activate`, {});
+}
+
+export function revokePlugin(pluginId: string): Promise<{
+  plugin: PluginView;
+  revocation: { queued_stopped: number; running: number; stopped: boolean };
+}> {
+  return request("POST", `/plugins/${pluginId}/revoke`, {});
+}
+
+export function uninstallPlugin(pluginId: string): Promise<{ plugin_id: string; state: string }> {
+  return request("POST", `/plugins/${pluginId}/uninstall`, {});
+}
+
+export function invokePlugin(
+  pluginId: string,
+  payload: Record<string, unknown>,
+): Promise<{ result: Record<string, unknown> }> {
+  return request("POST", `/plugins/${pluginId}/invoke`, { payload });
 }
 
 export type ArtifactAction = "open" | "reveal";

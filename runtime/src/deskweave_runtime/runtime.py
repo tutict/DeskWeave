@@ -319,28 +319,34 @@ class Runtime:
             for descriptor in self._registry.list_descriptors()
         ]
 
-        recovery_state, recovery_detail = self._recovery_health()
+        recovery_state, recovery_detail, recovery_code, recovery_params = self._recovery_health()
 
         components = [
             ComponentHealth(
                 name="database",
                 state=HealthState.OK if db_ok else HealthState.ERROR,
                 detail=db_detail,
+                detail_code="database_connected" if db_ok else "database_unavailable",
             ),
             ComponentHealth(
                 name="events",
                 state=HealthState.OK,
                 detail=f"{self._events.subscriber_count} subscriber(s)",
+                detail_code="event_subscribers",
+                detail_params={"count": self._events.subscriber_count},
             ),
             ComponentHealth(
                 name="permissions",
                 state=HealthState.OK,
                 detail="policy active",
+                detail_code="policy_active",
             ),
             ComponentHealth(
                 name="recovery",
                 state=recovery_state,
                 detail=recovery_detail,
+                detail_code=recovery_code,
+                detail_params=recovery_params,
             ),
         ]
 
@@ -366,16 +372,21 @@ class Runtime:
             return 0.0
         return (datetime.now(UTC) - self._started_at).total_seconds()
 
-    def _recovery_health(self) -> tuple[HealthState, str]:
+    def _recovery_health(self) -> tuple[HealthState, str, str, dict[str, int]]:
         """Describe the last recovery pass, for ``/health``."""
         if self._recovery is None:
-            return HealthState.OK, "not run yet"
+            return HealthState.OK, "not run yet", "recovery_pending", {}
         if not self._recovery:
-            return HealthState.OK, "no interrupted tasks found"
+            return HealthState.OK, "no interrupted tasks found", "recovery_empty", {}
         errors = [outcome for outcome in self._recovery if outcome.action == "error"]
         summary = ", ".join(f"{outcome.task_id}={outcome.action}" for outcome in self._recovery[:5])
         state = HealthState.DEGRADED if errors else HealthState.OK
-        return state, f"{len(self._recovery)} task(s) reconciled at startup ({summary})"
+        return (
+            state,
+            f"{len(self._recovery)} task(s) reconciled at startup ({summary})",
+            "recovery_completed",
+            {"count": len(self._recovery), "failed": len(errors)},
+        )
 
 
 def _default_allowed_roots(config: RuntimeConfig) -> list[Path]:

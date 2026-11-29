@@ -32,7 +32,7 @@ describe("toAppError", () => {
 });
 
 describe("appErrorMessage", () => {
-  it("maps a known error code to an English sentence and keeps the detail", () => {
+  it("maps a known code to an English summary without embedding raw diagnostics", () => {
     const message = appErrorMessage(
       toAppError(
         new RuntimeApiError(
@@ -42,10 +42,10 @@ describe("appErrorMessage", () => {
       ),
     );
     expect(message).toContain("The task cannot be changed in its current state.");
-    expect(message).toContain("task is not awaiting confirmation");
+    expect(message).not.toContain("task is not awaiting confirmation");
   });
 
-  it("maps the same code to Chinese, still keeping the detail", () => {
+  it("maps the same code to a Chinese summary without an English diagnostic", () => {
     setLocale("zh-CN", { persist: false });
     const message = appErrorMessage(
       toAppError(
@@ -56,7 +56,7 @@ describe("appErrorMessage", () => {
       ),
     );
     expect(message).toContain("该任务当前状态下无法修改。");
-    expect(message).toContain("task is not awaiting confirmation");
+    expect(message).not.toContain("task is not awaiting confirmation");
     expect(message).not.toContain("The task cannot be changed");
   });
 
@@ -65,7 +65,7 @@ describe("appErrorMessage", () => {
       toAppError(new RuntimeApiError({ code: "some_new_code", message: "nope" })),
     );
     expect(message).toContain("some_new_code");
-    expect(message).toContain("nope");
+    expect(message).not.toContain("nope");
   });
 
   it("localises an unavailable runtime in both languages", () => {
@@ -73,28 +73,29 @@ describe("appErrorMessage", () => {
     expect(appErrorMessage(error)).toContain("The local runtime is unavailable.");
     setLocale("zh-CN", { persist: false });
     expect(appErrorMessage(error)).toContain("本地运行时不可用。");
-    expect(appErrorMessage(error)).toContain("runtime is not running");
+    expect(appErrorMessage(error)).not.toContain("runtime is not running");
+    expect(error.detail).toBe("runtime is not running");
   });
 
   it("never swallows an unexpected failure", () => {
-    const message = appErrorMessage(toAppError(new Error("artifact file is missing")));
-    expect(message).toContain("artifact file is missing");
+    const error = toAppError(new Error("artifact file is missing"));
+    const message = appErrorMessage(error);
+    expect(message).toBe("An unexpected error occurred.");
+    expect(error.detail).toBe("artifact file is missing");
     expect(appErrorMessage(null)).toBe("unknown error");
   });
 });
 
 describe("taskErrorText", () => {
   it("explains a task-level code from the runtime", () => {
-    expect(taskErrorText("no_candidates", "the runtime said: nothing found")).toBe(
-      "No usable candidates were found.",
-    );
+    expect(taskErrorText("no_candidates")).toBe("No usable candidates were found.");
     setLocale("zh-CN", { persist: false });
-    expect(taskErrorText("no_candidates", "whatever")).toBe("没有找到可用的候选图片。");
+    expect(taskErrorText("no_candidates")).toBe("没有找到可用的候选图片。");
   });
 
-  it("falls back to the runtime's own message for an unknown code", () => {
-    expect(taskErrorText("brand_new_code", "the runtime said: something specific")).toBe(
-      "the runtime said: something specific",
-    );
+  it("explains an unknown code in the active locale instead of rendering diagnostic prose", () => {
+    expect(taskErrorText("brand_new_code")).toContain("unrecognised error code (brand_new_code)");
+    setLocale("zh-CN", { persist: false });
+    expect(taskErrorText("brand_new_code")).toContain("未识别的错误码");
   });
 });

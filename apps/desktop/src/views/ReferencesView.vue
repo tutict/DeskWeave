@@ -7,8 +7,10 @@ import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
 import ReferenceCard from "../components/ReferenceCard.vue";
 import StatusBadge from "../components/StatusBadge.vue";
-import { formatEventTime } from "../i18n";
-import { appErrorMessage, taskErrorText } from "../i18n/errors";
+import TechnicalDetails from "../components/TechnicalDetails.vue";
+import { formatBytes, formatEventTime, formatList } from "../i18n";
+import { appErrorDetails, appErrorMessage, taskErrorText } from "../i18n/errors";
+import { recoveryActionLabel, taskName } from "../i18n/presentation";
 import type { ArtifactView, CandidateFailure, TaskView } from "../lib/runtimeClient";
 import { DEFAULT_LIMIT, useReferences } from "../lib/useReferences";
 
@@ -38,10 +40,29 @@ const {
 } = useReferences();
 
 const query = ref("");
-const limit = ref(DEFAULT_LIMIT);
+const MIN_LIMIT = 1;
+const MAX_LIMIT = 20;
+const limit = ref<number | string>(DEFAULT_LIMIT);
 const planeNames = reactive<Record<string, string>>({});
 
-const canSubmit = computed(() => query.value.trim().length > 0 && !submitting.value);
+const validLimit = computed(
+  () =>
+    typeof limit.value === "number" &&
+    Number.isInteger(limit.value) &&
+    limit.value >= MIN_LIMIT &&
+    limit.value <= MAX_LIMIT,
+);
+const limitError = computed(() =>
+  validLimit.value
+    ? null
+    : t("references.limitInvalid", {
+        min: n(MIN_LIMIT, "integer"),
+        max: n(MAX_LIMIT, "integer"),
+      }),
+);
+const canSubmit = computed(
+  () => query.value.trim().length > 0 && validLimit.value && !submitting.value,
+);
 
 onMounted(() => void refresh());
 
@@ -61,13 +82,13 @@ watch(
 );
 
 async function submit(): Promise<void> {
-  if (!canSubmit.value) return;
+  if (!canSubmit.value || typeof limit.value !== "number") return;
   await start(query.value, limit.value);
 }
 
 function queryOf(view: TaskView): string {
   const value = view.task.result?.query;
-  return typeof value === "string" ? value : view.task.name;
+  return typeof value === "string" ? value : taskName(view.task);
 }
 
 function failuresOf(view: TaskView): CandidateFailure[] {
@@ -117,19 +138,14 @@ function objectNamesOf(view: TaskView): string[] {
     : [];
 }
 
-function formatBytes(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return t("references.sizeUnknown");
-  if (value < 1024) return t("common.units.bytes", { value });
-  if (value < 1024 * 1024) {
-    return t("common.units.kilobytes", { value: n(value / 1024, "decimal1") });
-  }
-  return t("common.units.megabytes", { value: n(value / (1024 * 1024), "decimal1") });
-}
-
 /** A captured preview failure, rendered in the active language. */
 function previewErrorOf(artifactId: string): string | undefined {
   const failure = previewErrors[artifactId];
   return failure ? appErrorMessage(failure) : undefined;
+}
+
+function previewErrorDetailsOf(artifactId: string): string | null {
+  return appErrorDetails(previewErrors[artifactId]);
 }
 
 function candidateCountOf(view: TaskView): number {
@@ -234,20 +250,29 @@ function clearSelection(taskId: string): void {
           v-model.number="limit"
           type="number"
           name="limit"
-          min="1"
-          max="20"
+          :min="MIN_LIMIT"
+          :max="MAX_LIMIT"
+          step="1"
+          :aria-invalid="limitError ? 'true' : undefined"
+          :aria-describedby="limitError ? 'candidate-limit-error' : undefined"
           :disabled="submitting"
         />
       </label>
       <button type="submit" class="primary" data-test="submit" :disabled="!canSubmit">
         {{ submitting ? t("references.working") : t("references.collect") }}
       </button>
+      <p v-if="limitError" id="candidate-limit-error" class="search__error" role="alert">
+        {{ limitError }}
+      </p>
     </form>
 
-    <p v-if="error" class="banner" :class="{ 'banner--offline': offline }" role="alert">
-      <span>{{ appErrorMessage(error) }}</span>
+    <div v-if="error" class="banner" :class="{ 'banner--offline': offline }" role="alert">
+      <div>
+        <span>{{ appErrorMessage(error) }}</span>
+        <TechnicalDetails :detail="appErrorDetails(error)" />
+      </div>
       <button type="button" class="link" @click="refresh()">{{ t("common.retry") }}</button>
-    </p>
+    </div>
 
     <LoadingState
       v-if="state === 'loading' && views.length === 0"
@@ -258,6 +283,7 @@ function clearSelection(taskId: string): void {
       v-else-if="state === 'error' && views.length === 0"
       :title="offline ? t('app.runtimeUnavailable') : t('references.loadFailed')"
       :message="appErrorMessage(error)"
+      :detail="appErrorDetails(error)"
       @retry="refresh()"
     />
 
@@ -278,12 +304,14 @@ function clearSelection(taskId: string): void {
               <span>{{
                 t(
                   "references.candidateCount",
-                  { count: candidateCountOf(view) },
+                  { count: n(candidateCountOf(view), "integer") },
                   candidateCountOf(view),
                 )
               }}</span>
               <span>·</span>
-              <span>{{ t("references.updatedAt", { timestamp: view.task.updated_at }) }}</span>
+              <time :datetime="view.task.updated_at" :title="view.task.updated_at">{{
+                t("references.updatedAt", { timestamp: formatEventTime(view.task.updated_at) })
+              }}</time>
             </p>
           </div>
           <StatusBadge :status="view.task.status" />
@@ -293,33 +321,43 @@ function clearSelection(taskId: string): void {
           {{ t("references.collecting") }}
         </p>
 
-        <p v-if="view.task.error" class="error" role="alert">
-          <strong>{{ view.task.error.code }}</strong>
-          {{ taskErrorText(view.task.error.code, view.task.error.message) }}
-        </p>
+        <div
+          v-if="view.task.error"
+          class="error"
+          role="alert"
+          :data-error-code="view.task.error.code"
+        >
+          <span>{{ taskErrorText(view.task.error.code) }}</span>
+          <TechnicalDetails :detail="`${view.task.error.code}: ${view.task.error.message}`" />
+        </div>
 
-        <p v-if="recoveryOf(view)" class="note note--recovery" data-test="recovery-note">
+        <div
+          v-if="recoveryOf(view)"
+          class="note note--recovery"
+          data-test="recovery-note"
+          :data-recovery-action="recoveryOf(view)!.action"
+        >
           {{
             t("references.recoveryNote", {
-              action: recoveryOf(view)!.action,
-              detail: recoveryOf(view)!.detail,
+              action: recoveryActionLabel(recoveryOf(view)!.action),
             })
           }}
-        </p>
+          <TechnicalDetails :detail="recoveryOf(view)!.detail" />
+        </div>
 
         <ul v-if="failuresOf(view).length" class="failures">
           <li class="failures__head">
             {{
               t(
                 "references.failuresHead",
-                { count: failuresOf(view).length },
+                { count: n(failuresOf(view).length, "integer") },
                 failuresOf(view).length,
               )
             }}
           </li>
           <li v-for="failure in failuresOf(view)" :key="failure.url" class="failures__item">
             <span class="mono failures__url">{{ failure.url }}</span>
-            <span>{{ failure.reason }}</span>
+            <TechnicalDetails :detail="failure.reason" />
           </li>
         </ul>
 
@@ -335,6 +373,7 @@ function clearSelection(taskId: string): void {
               :selected="isChosen(view, artifact.artifact_id)"
               :preview="previews[artifact.artifact_id]"
               :preview-error="previewErrorOf(artifact.artifact_id)"
+              :preview-error-detail="previewErrorDetailsOf(artifact.artifact_id)"
               :loading="loadingPreviews[artifact.artifact_id]"
               :disabled="!canEditSelection(view)"
               @toggle="toggle(view.task.task_id, artifact.artifact_id)"
@@ -355,7 +394,13 @@ function clearSelection(taskId: string): void {
             />
           </label>
           <p class="actions__count">
-            {{ t("references.selectedCount", { count: selectionCount(view) }) }}
+            {{
+              t(
+                "references.selectedCount",
+                { count: n(selectionCount(view), "integer") },
+                selectionCount(view),
+              )
+            }}
           </p>
           <button
             type="button"
@@ -386,14 +431,14 @@ function clearSelection(taskId: string): void {
         </div>
 
         <template v-if="view.task.status === 'succeeded'">
-          <p class="success">
+          <p class="success" :title="confirmedAtOf(view) ?? undefined">
             {{
               t(
                 "references.confirmed",
                 {
                   timestamp: confirmedAtTextOf(view),
                   plane: planeOf(view).name ?? t("references.planeFallback"),
-                  count: placedImageCountOf(view),
+                  count: n(placedImageCountOf(view), "integer"),
                 },
                 placedImageCountOf(view),
               )
@@ -407,19 +452,25 @@ function clearSelection(taskId: string): void {
                 {{ t("references.blendArtifact", { id: blendArtifactOf(view) }) }}</span
               >
               <span>{{ formatBytes(blendFileOf(view)!.size_bytes) }}</span>
-              <span>{{
-                t("references.createdAt", { timestamp: blendFileOf(view)!.created_at })
-              }}</span>
+              <time
+                :datetime="blendFileOf(view)!.created_at"
+                :title="blendFileOf(view)!.created_at"
+                >{{
+                  t("references.createdAt", {
+                    timestamp: formatEventTime(blendFileOf(view)!.created_at),
+                  })
+                }}</time
+              >
               <span>{{ blendFileOf(view)!.media_type ?? "application/x-blender" }}</span>
               <span v-if="objectNamesOf(view).length">
                 {{
                   t(
                     "references.objectCount",
-                    { count: objectNamesOf(view).length },
+                    { count: n(objectNamesOf(view).length, "integer") },
                     objectNamesOf(view).length,
                   )
                 }}
-                <span class="mono">{{ objectNamesOf(view).join(", ") }}</span>
+                <span class="mono">{{ formatList(objectNamesOf(view)) }}</span>
               </span>
             </div>
             <p class="note">{{ t("references.blendNote") }}</p>
@@ -441,14 +492,15 @@ function clearSelection(taskId: string): void {
                 {{ t("references.openInBlender") }}
               </button>
             </div>
-            <p
+            <div
               v-if="openErrors[view.task.task_id]"
               class="error"
               role="alert"
               data-test="open-error"
             >
-              {{ appErrorMessage(openErrors[view.task.task_id]) }}
-            </p>
+              <span>{{ appErrorMessage(openErrors[view.task.task_id]) }}</span>
+              <TechnicalDetails :detail="appErrorDetails(openErrors[view.task.task_id])" />
+            </div>
           </div>
 
           <p
@@ -460,9 +512,10 @@ function clearSelection(taskId: string): void {
             {{ t("references.missingArtifact", { id: blendArtifactOf(view) }) }}
           </p>
 
-          <p v-if="blendWarningOf(view)" class="error" role="alert" data-test="blend-warning">
-            {{ t("references.blendWarning", { detail: blendWarningOf(view) }) }}
-          </p>
+          <div v-if="blendWarningOf(view)" class="error" role="alert" data-test="blend-warning">
+            <span>{{ t("references.blendWarning") }}</span>
+            <TechnicalDetails :detail="blendWarningOf(view)" />
+          </div>
         </template>
       </article>
     </template>
@@ -509,6 +562,12 @@ function clearSelection(taskId: string): void {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--dw-muted);
+}
+.search__error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--dw-danger);
+  font-size: 0.8rem;
 }
 input {
   padding: 0.5rem 0.65rem;

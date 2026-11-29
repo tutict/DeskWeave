@@ -1,5 +1,6 @@
 import { RuntimeApiError, RuntimeUnavailableError } from "../lib/runtimeClient";
 import { i18n, translateMessage } from "./index";
+import enUS from "./locales/en-US";
 
 /**
  * A failure captured for display.
@@ -36,49 +37,44 @@ export function toAppError(caught: unknown): AppError {
 
 function codeText(code: string): string | null {
   const key = `errors.codes.${code}`;
-  return i18n.global.te(key) ? translateMessage(key) : null;
+  return Object.hasOwn(enUS.errors.codes, code) && i18n.global.te(key)
+    ? translateMessage(key)
+    : null;
 }
 
 /**
  * Localised text for a captured error.
  *
  * Order of work: a known code maps to a sentence; an unknown code falls back to a
- * generic sentence that *names* the code; the raw detail is appended when there
- * is one. Nothing is ever swallowed — an unmapped failure still shows its text.
+ * generic sentence that names the code. Diagnostics are rendered separately by
+ * ``TechnicalDetails`` so they do not replace a localised explanation.
  */
 export function appErrorMessage(error: AppError | null): string {
   if (!error) return translateMessage("common.unknownError");
 
   if (error.kind === "unavailable") {
-    return join(
-      translateMessage("errors.unavailable"),
-      error.detail ? translateMessage("errors.detail", { detail: error.detail }) : "",
-    );
+    return translateMessage("errors.unavailable");
   }
 
   if (error.kind === "api" && error.code) {
-    const mapped =
-      codeText(error.code) ?? translateMessage("errors.codeUnknown", { code: error.code });
-    return join(
-      mapped,
-      error.detail ? translateMessage("errors.detail", { detail: error.detail }) : "",
-    );
+    return codeText(error.code) ?? translateMessage("errors.codeUnknown", { code: error.code });
   }
 
-  return translateMessage("errors.unknown", { detail: error.detail });
+  return translateMessage("errors.unknown");
 }
 
 /**
  * Localised text for a task-level failure stored in `task.error`.
  *
  * Known codes are explained in the active language. An unknown code has no
- * trustworthy explanation, so the runtime's own message is shown as-is rather than
- * inventing one.
+ * trustworthy explanation, so a localised fallback names its code. The original
+ * message stays available as diagnostics.
  */
-export function taskErrorText(code: string, detail: string): string {
-  return codeText(code) ?? (detail || code);
+export function taskErrorText(code: string): string {
+  return codeText(code) ?? translateMessage("errors.codeUnknown", { code });
 }
 
-function join(primary: string, secondary: string): string {
-  return secondary ? `${primary} ${secondary}` : primary;
+export function appErrorDetails(error: AppError | null | undefined): string | null {
+  if (!error) return null;
+  return error.code ? `${error.code}: ${error.detail}` : error.detail || null;
 }

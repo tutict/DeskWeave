@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { currentLocale, i18n, setLocale, statusLabel, translateMessage } from "./index";
+import {
+  currentLocale,
+  formatEventTime,
+  i18n,
+  setLocale,
+  statusLabel,
+  translateMessage,
+} from "./index";
 import enUS from "./locales/en-US";
 import zhCN from "./locales/zh-CN";
 
@@ -19,6 +26,19 @@ function flatten(value: unknown, prefix = ""): string[] {
     );
   }
   return [];
+}
+
+/** Read a flat leaf back from a nested catalog without relying on vue-i18n. */
+function messageAt(catalog: unknown, key: string): string {
+  const value = key.split(".").reduce<unknown>((node, part) => {
+    return node && typeof node === "object" ? (node as Record<string, unknown>)[part] : undefined;
+  }, catalog);
+  if (typeof value !== "string") throw new Error(`Expected catalog message at ${key}`);
+  return value;
+}
+
+function placeholders(message: string): string[] {
+  return [...new Set([...message.matchAll(/\{([\w]+)\}/g)].map((match) => match[1]!))].sort();
 }
 
 beforeEach(() => {
@@ -49,6 +69,14 @@ describe("catalog parity", () => {
       return typeof value === "string" && value.trim() === "";
     });
     expect(empties).toEqual([]);
+  });
+
+  it("keeps every translated interpolation placeholder aligned with English", () => {
+    const englishKeys = flatten(enUS);
+
+    for (const key of englishKeys) {
+      expect(placeholders(messageAt(zhCN, key)), key).toEqual(placeholders(messageAt(enUS, key)));
+    }
   });
 });
 
@@ -104,9 +132,18 @@ describe("number and date formats", () => {
 });
 
 describe("safe fallbacks", () => {
-  it("renders an unknown status verbatim instead of a missing-key path", () => {
-    expect(statusLabel("waiting_for_confirmation")).toBe("waiting_for_confirmation");
-    expect(statusLabel("a_state_the_runtime_added_later")).toBe("a_state_the_runtime_added_later");
+  it("uses readable labels and a translated fallback for unknown or malformed status values", () => {
+    expect(statusLabel("waiting_for_confirmation")).toBe("Awaiting confirmation");
+    expect(statusLabel("a_state_the_runtime_added_later")).toBe("Unknown state");
+    setLocale("zh-CN", { persist: false });
+    expect(statusLabel("constructor")).toBe("未知状态");
+    expect(statusLabel("__proto__")).toBe("未知状态");
+  });
+
+  it("uses a localised fallback for missing or invalid timestamps", () => {
+    expect(formatEventTime("not-a-date")).toBe("Unknown time");
+    setLocale("zh-CN", { persist: false });
+    expect(formatEventTime("")).toBe("未知时间");
   });
 
   it("localises a known status without touching the protocol value", () => {

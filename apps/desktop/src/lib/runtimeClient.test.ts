@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   confirmSelection,
   fetchHealth,
+  importPlugin,
   openArtifact,
   RuntimeApiError,
   RuntimeUnavailableError,
@@ -98,6 +99,17 @@ describe("runtimeClient", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ action: "open" });
     expect(result.opened).toBe(true);
+  });
+
+  it("imports a plugin through the native command without sending a path to the webview", async () => {
+    const plugin = { plugin_id: "reference-metadata" };
+    const invoke = vi.fn(async () => ({ plugin }));
+    vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+
+    const result = await importPlugin("Import a WASM plugin");
+
+    expect(invoke).toHaveBeenCalledWith("import_plugin", { title: "Import a WASM plugin" });
+    expect(result).toEqual({ plugin });
   });
 
   it("does not leak the token into an error message", async () => {

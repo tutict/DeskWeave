@@ -24,6 +24,10 @@ class ComponentHealth(BaseModel):
     name: str
     state: HealthState
     detail: str = ""
+    # Stable semantic information for localised clients; ``detail`` stays useful
+    # to existing clients and diagnostics without making the runtime locale-aware.
+    detail_code: str | None = None
+    detail_params: dict[str, int] = Field(default_factory=dict)
 
 
 class AdapterHealth(BaseModel):
