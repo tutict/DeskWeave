@@ -44,6 +44,7 @@ from .persistence import (
     TaskRepository,
     WorkflowRunRepository,
 )
+from .plugins import RuntimePluginManager
 from .references import RecoveryOutcome, ReferenceService
 from .workflow import WorkflowEngine
 
@@ -92,6 +93,7 @@ class Runtime:
             resource_resolver=self._artifacts.resolve_path,
             logger=get_logger("registry"),
         )
+        self._plugins = RuntimePluginManager(config.data_dir, self._permissions)
         self._workflow = WorkflowEngine(
             self._tasks, self._runs, self._events, logger=get_logger("workflow")
         )
@@ -140,6 +142,7 @@ class Runtime:
             return
         await self._references.shutdown()
         await self._disconnect_all()
+        await self._plugins.close()
         await self._events.publish(Event(type=EventType.RUNTIME_STOPPED, payload={}))
         await self._database.close()
         self._state = RuntimeState.CLOSED
@@ -225,6 +228,12 @@ class Runtime:
     @property
     def installations(self) -> AdapterInstallationRepository:
         return self._installations
+
+    @property
+    def plugins(self) -> RuntimePluginManager:
+        if self._state is RuntimeState.CLOSED:
+            raise LifecycleError("runtime is closed")
+        return self._plugins
 
     # -- adapters ---------------------------------------------------------
     async def register_adapter(self, adapter: Adapter, *, replace: bool = False) -> None:

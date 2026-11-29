@@ -61,6 +61,13 @@ class Scope(StrEnum):
     ARTIFACTS_READ = "artifacts:read"
     ARTIFACTS_PREVIEW = "artifacts:preview"
     ARTIFACTS_OPEN = "artifacts:open"
+    PLUGINS_READ = "plugins:read"
+    PLUGINS_IMPORT = "plugins:import"
+    PLUGINS_APPROVE = "plugins:approve"
+    PLUGINS_ACTIVATE = "plugins:activate"
+    PLUGINS_REVOKE = "plugins:revoke"
+    PLUGINS_UNINSTALL = "plugins:uninstall"
+    PLUGINS_INVOKE = "plugins:invoke"
 
 
 #: What a restricted agent may do. ``/health`` (diagnostics) and ``/events`` are
@@ -74,6 +81,8 @@ AGENT_SCOPES: frozenset[Scope] = frozenset(
         Scope.TASKS_READ,
         Scope.TASKS_CREATE,
         Scope.ARTIFACTS_READ,
+        Scope.PLUGINS_READ,
+        Scope.PLUGINS_INVOKE,
     }
 )
 
@@ -270,6 +279,13 @@ ROUTE_TABLE: tuple[RouteSpec, ...] = (
     RouteSpec("/artifacts/{id}", {"GET": Scope.ARTIFACTS_READ}, filter_instance=True),
     RouteSpec("/artifacts/{id}/preview", {"GET": Scope.ARTIFACTS_PREVIEW}),
     RouteSpec("/artifacts/{id}/open", {"POST": Scope.ARTIFACTS_OPEN}),
+    RouteSpec("/plugins", {"GET": Scope.PLUGINS_READ}),
+    RouteSpec("/plugins/import", {"POST": Scope.PLUGINS_IMPORT}),
+    RouteSpec("/plugins/{id}/approve", {"POST": Scope.PLUGINS_APPROVE}),
+    RouteSpec("/plugins/{id}/activate", {"POST": Scope.PLUGINS_ACTIVATE}),
+    RouteSpec("/plugins/{id}/revoke", {"POST": Scope.PLUGINS_REVOKE}),
+    RouteSpec("/plugins/{id}/uninstall", {"POST": Scope.PLUGINS_UNINSTALL}),
+    RouteSpec("/plugins/{id}/invoke", {"POST": Scope.PLUGINS_INVOKE}),
     RouteSpec("/shutdown", {"POST": Scope.RUNTIME_SHUTDOWN}),
 )
 

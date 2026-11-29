@@ -787,6 +787,9 @@ class Inspection:
     last_event: LifecycleEvent | None
     last_detail: dict[str, Any]
     notes: tuple[str, ...] = ()
+    #: Local implementation detail for the Runtime facade. Never serialize this
+    #: value into control-API, WebView, or Agent responses.
+    manifest_path: str = field(default="", repr=False)
 
 
 def _read_manifest(path: Path) -> WasmPluginManifest | None:
@@ -2246,7 +2249,20 @@ class PluginLifecycle:
             last_event=record.last_event,
             last_detail=record.last_detail,
             notes=notes,
+            manifest_path=record.manifest_path,
         )
+
+    async def list(self) -> list[Inspection]:
+        """Return fresh inspections for every record in this approval store.
+
+        Paths stay in the local Inspection object so a Runtime facade can find
+        the exact package the record governs. Public control APIs must project
+        these records to path-free DTOs before serialization.
+        """
+        async with self._lock:
+            await self._refresh()
+            plugin_ids = tuple(sorted(self._records))
+        return [await self.inspect(plugin_id) for plugin_id in plugin_ids]
 
     async def _grants_for(self, plugin_id: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         rows, enumerable = await self._grant_rows()

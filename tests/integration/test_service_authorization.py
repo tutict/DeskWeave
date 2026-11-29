@@ -1146,6 +1146,13 @@ EXPECTED_ROUTES: dict[tuple[str, str], str] = {
     ("/artifacts/{id}", "GET"): "artifacts:read",
     ("/artifacts/{id}/preview", "GET"): "artifacts:preview",
     ("/artifacts/{id}/open", "POST"): "artifacts:open",
+    ("/plugins", "GET"): "plugins:read",
+    ("/plugins/import", "POST"): "plugins:import",
+    ("/plugins/{id}/approve", "POST"): "plugins:approve",
+    ("/plugins/{id}/activate", "POST"): "plugins:activate",
+    ("/plugins/{id}/revoke", "POST"): "plugins:revoke",
+    ("/plugins/{id}/uninstall", "POST"): "plugins:uninstall",
+    ("/plugins/{id}/invoke", "POST"): "plugins:invoke",
     ("/shutdown", "POST"): "runtime:shutdown",
 }
 
@@ -1284,6 +1291,8 @@ def test_agent_scopes_exclude_diagnostics_and_events() -> None:
         Scope.TASKS_READ,
         Scope.TASKS_CREATE,
         Scope.ARTIFACTS_READ,
+        Scope.PLUGINS_READ,
+        Scope.PLUGINS_INVOKE,
     } == AGENT_SCOPES
 
 

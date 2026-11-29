@@ -392,6 +392,7 @@ dependencies = [
     { name = "aiosqlite" },
     { name = "deskweave-adapter-sdk" },
     { name = "deskweave-contracts" },
+    { name = "deskweave-plugin-wasm" },
 ]
 
 [package.metadata]
@@ -399,6 +400,7 @@ requires-dist = [
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "deskweave-adapter-sdk", editable = "packages/adapter-sdk" },
     { name = "deskweave-contracts", editable = "packages/contracts" },
+    { name = "deskweave-plugin-wasm", editable = "packages/plugin-wasm" },
 ]
 
 [[package]]

@@ -123,6 +123,17 @@ async def test_requesting_a_capability_is_not_approving_it(tmp_path: Path) -> No
     assert record.state is InstallState.INSTALLED
 
 
+async def test_list_returns_current_inspections_with_private_manifest_location(tmp_path: Path) -> None:
+    authority = RecorderAuthority()
+    lifecycle, module = await _installed(tmp_path, authority)
+
+    records = await lifecycle.list()
+
+    assert [record.plugin_id for record in records] == ["lifecycle"]
+    assert records[0].state is InstallState.INSTALLED
+    assert records[0].manifest_path == str(module.with_suffix(".json").resolve())
+
+
 async def test_installing_does_not_create_grants(tmp_path: Path) -> None:
     authority = RecorderAuthority()
     lifecycle, _module = await _installed(tmp_path, authority)

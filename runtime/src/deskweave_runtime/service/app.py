@@ -110,7 +110,15 @@ _STATUS_BY_CODE: dict[str, int] = {
     "adapter_connection_error": 503,
     "adapter_execution_error": 502,
     "adapter_error": 502,
+    "plugin_not_approved": 403,
+    "plugin_capability_denied": 403,
+    "plugin_not_found": 404,
+    "plugin_integrity": 422,
+    "plugin_store_locked": 409,
+    "plugin_lifecycle": 409,
 }
+
+_PRIVATE_PLUGIN_DETAIL_KEYS = frozenset({"problem"})
 
 
 @dataclass(frozen=True)
@@ -125,10 +133,30 @@ class Response:
 
 
 def _error(code: str, message: str, details: dict[str, Any] | None = None) -> Response:
+    if code.startswith("plugin_"):
+        details = _public_plugin_details(details or {})
     return Response(
         status=_STATUS_BY_CODE.get(code, 500),
         payload={"error": {"code": code, "message": message, "details": details or {}}},
     )
+
+
+def _public_plugin_details(details: dict[str, Any]) -> dict[str, Any]:
+    """Keep host filesystem locations and OS diagnostics inside the Runtime."""
+    public: dict[str, Any] = {}
+    for key, value in details.items():
+        normalised = key.lower()
+        if "path" in normalised or normalised in _PRIVATE_PLUGIN_DETAIL_KEYS:
+            continue
+        if isinstance(value, dict):
+            public[key] = _public_plugin_details(value)
+        elif isinstance(value, list):
+            public[key] = [
+                _public_plugin_details(item) if isinstance(item, dict) else item for item in value
+            ]
+        else:
+            public[key] = value
+    return public
 
 
 def _unauthorized(message: str = "a valid runtime token is required") -> Response:
@@ -489,6 +517,42 @@ class RuntimeService:
             return self._preview(params["id"])
         if pattern == "/artifacts/{id}/open":
             return self._open_artifact(params["id"], body)
+        if pattern == "/plugins":
+            return Response(200, self._run(self._runtime.plugins.list_plugins()))
+        if pattern == "/plugins/import":
+            payload = _json_object(body)
+            directory = payload.get("directory")
+            if not isinstance(directory, str) or not directory.strip():
+                raise ValidationError("directory must be a non-empty string")
+            return Response(200, self._run(self._runtime.plugins.import_directory(directory)))
+        if pattern == "/plugins/{id}/approve":
+            payload = _json_object(body)
+            capabilities = payload.get("capabilities")
+            if not isinstance(capabilities, list) or not all(
+                isinstance(item, str) for item in capabilities
+            ):
+                raise ValidationError("capabilities must be a list of strings")
+            return Response(
+                200, self._run(self._runtime.plugins.approve(params["id"], capabilities))
+            )
+        if pattern == "/plugins/{id}/activate":
+            _json_object(body)
+            return Response(200, self._run(self._runtime.plugins.activate(params["id"])))
+        if pattern == "/plugins/{id}/revoke":
+            _json_object(body)
+            return Response(200, self._run(self._runtime.plugins.revoke(params["id"])))
+        if pattern == "/plugins/{id}/uninstall":
+            _json_object(body)
+            return Response(200, self._run(self._runtime.plugins.uninstall(params["id"])))
+        if pattern == "/plugins/{id}/invoke":
+            payload = _json_object(body)
+            plugin_payload = payload.get("payload")
+            if not isinstance(plugin_payload, dict):
+                raise ValidationError("payload must be a JSON object")
+            return Response(
+                200,
+                {"result": self._run(self._runtime.plugins.invoke(params["id"], plugin_payload))},
+            )
         if pattern == "/shutdown":
             self.request_shutdown()
             return Response(200, {"status": "shutting_down"})

@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "deskweave-contracts",
     "deskweave-adapter-sdk",
+    "deskweave-plugin-wasm",
     "aiosqlite>=0.22.1",
 ]
 
@@ -16,6 +17,7 @@ deskweave-runtime = "deskweave_runtime.service.__main__:main"
 [tool.uv.sources]
 deskweave-contracts = { workspace = true }
 deskweave-adapter-sdk = { workspace = true }
+deskweave-plugin-wasm = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
