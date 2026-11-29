@@ -37,7 +37,9 @@ async def test_mcp_lists_and_invokes_only_a_plugin_the_desktop_activated(
                 assert {"list_active_plugins", "invoke_plugin"}.issubset(names)
 
                 before = await session.call_tool("list_active_plugins", {})
-                assert json.loads(before.content[0].text)["plugins"][0]["active_this_session"] is False
+                assert (
+                    json.loads(before.content[0].text)["plugins"][0]["active_this_session"] is False
+                )
 
                 refused = await session.call_tool(
                     "invoke_plugin", {"plugin_id": "reference-metadata", "payload": {"images": []}}

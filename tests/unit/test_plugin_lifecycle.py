@@ -123,7 +123,9 @@ async def test_requesting_a_capability_is_not_approving_it(tmp_path: Path) -> No
     assert record.state is InstallState.INSTALLED
 
 
-async def test_list_returns_current_inspections_with_private_manifest_location(tmp_path: Path) -> None:
+async def test_list_returns_current_inspections_with_private_manifest_location(
+    tmp_path: Path,
+) -> None:
     authority = RecorderAuthority()
     lifecycle, module = await _installed(tmp_path, authority)
 

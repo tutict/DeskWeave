@@ -72,6 +72,8 @@ async def test_list_tools(
             "list_tasks",
             "collect_reference_images",
             "get_reference_task",
+            "list_active_plugins",
+            "invoke_plugin",
         }
         # Confirmation must never be reachable from an agent.
         assert not any("confirm" in name for name in names)

@@ -188,7 +188,10 @@ def build_server(runtime: Runtime | ControlApiRuntime, *, name: str = "deskweave
 
     @server.tool(
         name="list_active_plugins",
-        description="List plugins that are installed and inspectable. Only the desktop can approve or activate them.",
+        description=(
+            "List plugins that are installed and inspectable. "
+            "Only the desktop can approve or activate them."
+        ),
     )
     async def list_active_plugins() -> str:
         try:
@@ -199,7 +202,9 @@ def build_server(runtime: Runtime | ControlApiRuntime, *, name: str = "deskweave
 
     @server.tool(
         name="invoke_plugin",
-        description="Invoke a plugin that the user approved and activated in this DeskWeave session.",
+        description=(
+            "Invoke a plugin that the user approved and activated in this DeskWeave session."
+        ),
     )
     async def invoke_plugin(plugin_id: str, payload: dict[str, Any]) -> str:
         try:

@@ -68,11 +68,15 @@ async def test_health_carries_language_neutral_messages(runtime: Runtime) -> Non
 
 async def test_health_distinguishes_pending_and_empty_recovery(runtime: Runtime) -> None:
     before = await runtime.health()
-    recovery_before = next(item for item in before.model_dump()["components"] if item["name"] == "recovery")
+    recovery_before = next(
+        item for item in before.model_dump()["components"] if item["name"] == "recovery"
+    )
     assert recovery_before.get("detail_code") == "recovery_pending"
     await runtime.recover()
     after = await runtime.health()
-    recovery_after = next(item for item in after.model_dump()["components"] if item["name"] == "recovery")
+    recovery_after = next(
+        item for item in after.model_dump()["components"] if item["name"] == "recovery"
+    )
     assert recovery_after.get("detail_code") == "recovery_empty"
 
 

@@ -80,6 +80,8 @@ async def test_stdio_client_can_call_tools(tmp_path: Path, require_subprocess: N
             "list_tasks",
             "collect_reference_images",
             "get_reference_task",
+            "list_active_plugins",
+            "invoke_plugin",
         }
 
         tasks = await session.call_tool("list_tasks", {})
