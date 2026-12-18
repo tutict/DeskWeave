@@ -18,6 +18,7 @@ import TasksView from "./views/TasksView.vue";
 
 type TabId = "overview" | "tasks" | "references" | "plugins" | "logs" | "settings";
 
+const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 const { t } = useI18n();
 
 /**
@@ -47,7 +48,7 @@ onMounted(refresh);
   <div class="shell">
     <header class="topbar">
       <div class="brand">
-        <span class="brand__mark" aria-hidden="true">DW</span>
+        <img class="brand__mark" :src="logoUrl" alt="" width="36" height="36" />
         <div>
           <h1>DeskWeave</h1>
           <p class="brand__tagline">{{ t("app.tagline") }}</p>
@@ -122,14 +123,10 @@ onMounted(refresh);
   gap: 0.75rem;
 }
 .brand__mark {
-  display: grid;
-  place-items: center;
+  display: block;
+  flex: 0 0 auto;
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 0.5rem;
-  background: var(--dw-accent);
-  color: white;
-  font-weight: 700;
 }
 .brand h1 {
   margin: 0;

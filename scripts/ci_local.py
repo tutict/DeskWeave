@@ -7,9 +7,14 @@ runner.
 
 Usage::
 
-    uv run python scripts/ci_local.py            # every job
+    uv run python scripts/ci_local.py            # every normal CI job
     uv run python scripts/ci_local.py python     # one job
+    uv run python scripts/ci_local.py integration  # opt-in real tests + UI smoke
     uv run python scripts/ci_local.py --list
+
+The integration job mirrors `integration.yml` and needs an installed Blender,
+Playwright Chromium and frontend dependencies. It is excluded from the default
+run, just as the weekly/manual workflow is separate from normal CI.
 
 Exit code is 0 only when every selected command succeeded.
 """
@@ -17,6 +22,7 @@ Exit code is 0 only when every selected command succeeded.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -33,6 +39,7 @@ class Step:
     name: str
     argv: list[str]
     cwd: Path
+    env: dict[str, str] | None = None
 
 
 def _pnpm() -> list[str]:
@@ -87,6 +94,29 @@ def jobs() -> dict[str, list[Step]]:
             Step("cargo fmt --check", ["cargo", "fmt", "--check"], TAURI_DIR),
             Step("cargo test --lib --locked", ["cargo", "test", "--lib", "--locked"], TAURI_DIR),
         ],
+        "integration": [
+            Step(
+                "real integration tests",
+                [
+                    "uv",
+                    "run",
+                    "pytest",
+                    "tests/integration/test_browser_real.py",
+                    "tests/integration/test_wikimedia_real.py",
+                    "tests/integration/test_blender_real.py",
+                    "tests/e2e",
+                    "--junitxml=.tmp-ci-integration/junit.xml",
+                ],
+                REPO_ROOT,
+                {"DESKWEAVE_NETWORK_TESTS": "1", "DESKWEAVE_BLENDER_TESTS": "1"},
+            ),
+            Step(
+                "real UI smoke",
+                ["uv", "run", "python", "scripts/ui_smoke.py"],
+                REPO_ROOT,
+                {"DESKWEAVE_NETWORK_TESTS": "1", "DESKWEAVE_BLENDER_TESTS": "1"},
+            ),
+        ],
     }
 
 
@@ -96,7 +126,12 @@ def run(job: str, steps: list[Step]) -> list[tuple[str, str, float]]:
         print(f"\n=== [{job}] {step.name}", flush=True)
         started = time.monotonic()
         try:
-            code = subprocess.run(step.argv, cwd=step.cwd, check=False).returncode
+            code = subprocess.run(
+                step.argv,
+                cwd=step.cwd,
+                env={**os.environ, **(step.env or {})},
+                check=False,
+            ).returncode
         except FileNotFoundError:
             print(f"!!! {step.argv[0]!r} is not installed or not on PATH", flush=True)
             code = 127
@@ -123,7 +158,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {step.name}  (cwd={step.cwd.relative_to(REPO_ROOT) or '.'})")
         return 0
 
-    selected = available if args.job == "all" else {args.job: available[args.job]}
+    selected = (
+        {name: steps for name, steps in available.items() if name != "integration"}
+        if args.job == "all"
+        else {args.job: available[args.job]}
+    )
     summary: list[tuple[str, str, float]] = []
     for job, steps in selected.items():
         summary.extend(run(job, steps))

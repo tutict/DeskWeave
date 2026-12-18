@@ -59,7 +59,7 @@ creates and deletes thousands of files.
 ```bash
 corepack enable                  # one-time: puts pnpm 11.25.0 on PATH
 corepack pnpm install
-corepack pnpm build              # vue-tsc --noEmit && vite build
+corepack pnpm build              # tsc --noEmit --runExternalCode && vite build
 corepack pnpm test               # vitest
 corepack pnpm lint               # eslint (flat config)
 corepack pnpm format:check       # prettier
@@ -71,6 +71,12 @@ shows an explicit "Runtime unavailable" error. That is the intended behaviour, n
 a bug. To see live data, start the runtime first (§4) and point the UI at it with
 `VITE_DESKWEAVE_RUNTIME_URL` / `VITE_DESKWEAVE_RUNTIME_TOKEN` — or use the Tauri
 shell, which starts the runtime itself and never exposes the token.
+
+Typechecking runs on the native TypeScript 7 compiler (`@typescript/native`),
+which checks `.vue` files through `@vue/content-mapper` (configured via
+`contentMappers` in `apps/desktop/tsconfig.json`). The `typescript` devDependency
+is intentionally the `@typescript/typescript6` alias: typescript-eslint still
+requires the TypeScript 6 API, which runs side by side with TS 7.
 
 ## 4. Running the local runtime
 
@@ -166,9 +172,31 @@ message-key schema, error-code mapping and the CSP constraint are documented in
 | WASM plugin sandbox | `uv run pytest tests/unit/test_wasm_*.py tests/contract/test_wasm_plugin_contract.py tests/integration/test_wasm_*.py` | nothing external |
 | That the WASM guards are load-bearing | `uv run python scripts/wasm_guard_mutation_check.py` | **~26 min** (measured: 25 m 31 s for 61 mutations on this machine — it is 61 separate pytest invocations, not one); **mutates source files and restores them**, so do not edit the repo while it runs |
 
-The opt-in suites are skipped by default so CI never depends on a third-party
-page, on network reachability, or on a locally installed Blender. The skip message
-says which environment variable enables them.
+Normal CI (`.github/workflows/ci.yml`) runs Python, frontend and Rust checks on
+both `ubuntu-26.04` and `windows-2025`, for every branch push and pull request,
+and supports manual dispatch. Real suites remain skipped in those fast checks;
+each skip message says which environment variable enables it.
+
+The separate **Real integrations** workflow (`.github/workflows/integration.yml`)
+installs Blender and Playwright Chromium, enables both opt-in flags, and runs
+the browser, Wikimedia Commons, Blender, full-chain and real UI smoke checks.
+It runs weekly on Monday at 10:00 Asia/Shanghai (02:00 UTC) from the repository's
+default branch, or via **Actions → Real integrations → Run workflow** on a
+chosen branch. External-service failures fail that workflow. JUnit reports and
+available UI screenshots are retained as artifacts for 14 days, including when
+a check fails.
+
+To reproduce its test commands locally after `uv sync --all-packages --locked`,
+`corepack pnpm install --frozen-lockfile`, `uv run playwright install chromium`
+and installing Blender:
+
+```bash
+uv run python scripts/ci_local.py integration
+```
+
+The script enables both flags for its child processes. Its default run still
+executes only the three normal CI jobs. Linux system-package installation and
+hosted workflow triggers require separate verification on a GitHub runner.
 
 `scripts/ui_smoke.py` is the only check that exercises the UI's real transport: it
 starts the runtime, builds the bundle with that URL/token, serves it, drives

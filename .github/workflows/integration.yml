@@ -1,0 +1,87 @@
+name: Real integrations
+
+on:
+  schedule:
+    # Monday, 10:00 Asia/Shanghai. Scheduled workflows use the default branch.
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  integration:
+    name: Real browser + Commons + Blender + UI
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      DESKWEAVE_NETWORK_TESTS: "1"
+      DESKWEAVE_BLENDER_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install the pinned Python
+        run: uv python install
+
+      - name: Sync workspace
+        run: uv sync --all-packages --locked
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+          blender --background --version
+
+      - name: Install Chromium and its system dependencies
+        run: uv run playwright install --with-deps chromium
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.25.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Real integration tests
+        run: >-
+          uv run pytest
+          tests/integration/test_browser_real.py
+          tests/integration/test_wikimedia_real.py
+          tests/integration/test_blender_real.py
+          tests/e2e
+          --junitxml=.tmp-ci-integration/junit.xml
+
+      - name: Real UI smoke
+        run: uv run python scripts/ui_smoke.py
+
+      - name: Upload integration evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-integration-evidence
+          path: |
+            .tmp-ci-integration/junit.xml
+            .tmp-tests/ui-smoke-*.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14

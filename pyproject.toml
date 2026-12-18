@@ -46,6 +46,7 @@ src = [
     "packages/plugin-sdk/src",
     "packages/plugin-wasm/src",
     "packages/mcp-gateway/src",
+    "packages/lockfile/src",
     "runtime/src",
     "adapters/browser/src",
     "adapters/blender/src",

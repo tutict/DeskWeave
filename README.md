@@ -1,3 +1,5 @@
+<img src="apps/desktop/public/logo.svg" alt="DeskWeave logo" width="80" height="80" />
+
 # DeskWeave
 
 **经纬** — the warp and the weft: one fixed core, and everything you thread through it.
@@ -84,7 +86,7 @@ permissions and audit; a Tauri shell gives you a real window onto both.
 > window. English strings were baked into templates, and — worse — error text was
 > assembled from whatever the runtime client happened to throw, so by the time a
 > view rendered it the code was gone and the prose could not be translated at all.
-> The interface now ships in `zh-CN` and `en-US`, 131 keys against one typed
+> The interface now ships in `zh-CN` and `en-US`, 179 keys against one typed
 > schema (a missing key is a build error, not a fallback), and errors are
 > structured and turned into words at render time — which is why a failure already
 > on screen when you change language comes back in the new one. One constraint
@@ -110,7 +112,7 @@ permissions and audit; a Tauri shell gives you a real window onto both.
 | In-process event bus | **implemented** | `tests/unit/test_events.py` |
 | MCP server over stdio, five tools, attached to the desktop Runtime | **implemented** | `tests/integration/test_mcp_attach_client.py`, `test_mcp_stdio.py`, `test_mcp_reference_tools.py` |
 | Desktop shell (Tauri 2 + Vue 3) with confirmation UI | **implemented** | `apps/desktop/src/views/ReferencesView.test.ts`, `scripts/ui_smoke.py` |
-| Interface languages (`zh-CN`, `en-US`) with a remembered choice | **implemented** — picker in Settings; 131 keys in a single typed schema, so a missing or stray key fails the build rather than falling back at runtime; error text is derived from a code at render time, so switching language also re-renders a failure already on screen. In-app switching in the **packaged** Tauri window is *unverified* — the shell does not launch on the machine this was built on | `apps/desktop/src/i18n/locale.test.ts` (13), `locales.test.ts` (12), `errors.test.ts` (10), `language-switch.test.ts` (3), `views/SettingsView.test.ts` (6), `docs/development/i18n.md` |
+| Interface languages (`zh-CN`, `en-US`) with a remembered choice | **implemented** — picker in Settings, including when the runtime is offline; 179 keys in each matching typed catalog; built-in adapter and health copy, dates, sizes, task labels, and errors use the active locale while runtime identifiers and diagnostics remain inspectable. In-app switching in the **packaged** Tauri window is *unverified* — the shell does not launch on the machine this was built on | `apps/desktop/src/i18n/locale.test.ts`, `locales.test.ts`, `errors.test.ts`, `language-switch.test.ts`, `views/OverviewView.test.ts`, `views/TasksView.test.ts`, `views/ReferencesView.test.ts`, `views/SettingsView.test.ts`, `docs/development/i18n.md` |
 | `filesystem` connector (read-only, allowed-root constrained) | **implemented** | `tests/integration/test_filesystem_adapter.py` |
 | `browser` connector — real image search via Playwright | **implemented** | `tests/integration/test_browser_real.py` (opt-in) |
 | `wikimedia` connector — public Commons API, no key, returns licence + author per image | **implemented** | `tests/integration/test_wikimedia_real.py` (opt-in), `tests/unit/test_wikimedia_api.py` |

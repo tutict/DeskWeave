@@ -1,0 +1,5 @@
+# actionlint 1.7.12's built-in catalog predates ubuntu-26.04. This hosted label
+# is already verified by the repository's successful GitHub Actions runs.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

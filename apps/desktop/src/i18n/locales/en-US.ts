@@ -3,7 +3,7 @@
  *
  * This file is the *schema*: `zh-CN.ts` is annotated with `MessageSchema`, so a
  * key that is missing, renamed or misspelled in the Chinese catalog fails
- * `vue-tsc --noEmit` instead of silently falling back at runtime.
+ * `tsc --noEmit --runExternalCode` instead of silently falling back at runtime.
  *
  * Conventions
  * -----------

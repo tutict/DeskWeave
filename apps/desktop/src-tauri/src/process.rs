@@ -442,8 +442,19 @@ mod tests {
         let pid_file =
             std::env::temp_dir().join(format!("deskweave-kill-tree-{}.pid", std::process::id()));
         let _ = std::fs::remove_file(&pid_file);
+        // Publish only after closing the writer. The deliberate delay makes
+        // creating the final path before writing its contents reliably fail.
         let inner = format!(
-            "import os,pathlib,time; pathlib.Path({:?}).write_text(str(os.getpid())); time.sleep(60)",
+            concat!(
+                "import os,pathlib,time\n",
+                "target = pathlib.Path({:?})\n",
+                "pending = target.with_suffix('.pending')\n",
+                "with pending.open('w') as pid:\n",
+                "    time.sleep(0.2)\n",
+                "    pid.write(str(os.getpid()))\n",
+                "pending.replace(target)\n",
+                "time.sleep(60)",
+            ),
             pid_file.display().to_string()
         );
         let outer = format!(

@@ -1,3 +1,5 @@
+<img src="apps/desktop/public/logo.svg" alt="DeskWeave 标志" width="80" height="80" />
+
 # DeskWeave
 
 **经纬** —— 固定不动的经，穿行其间的纬。
@@ -22,7 +24,7 @@ DeskWeave 把 AI Agent、桌面应用、工作流和你自己连在一起——�
 >
 > Phase 2.6 问的是：上面这些到底**是谁决定的**。审代码时发现插件可以**自我授权**——权限层对只读风险默认放行，于是 manifest 只要声明一个只读能力，就能在没有任何人参与的情况下拿到 `ALLOW`。现在三个集合严格分开：`requested`（manifest 的声明）、`approved`（人的决定，绑定到某一次构建）、`granted`（dispatch 真正认的权限行）。安装、哈希、ABI 校验都不产生授权，只有 `approve()` 会；而且它是**对账**而不是追加——把批准从 `{A,B}` 收窄到 `{A}` 时，`B` 的授权会被一并收回。dispatch 还额外要求那个 `ALLOW` 来自授权或一次性确认，**并且**存在一份覆盖该能力、该构建的当前批准，所以手写一行授权也换不来调用。重装会清空批准而不是继承，但**重装同一份字节不写任何东西**，不会悄悄丢掉人的决定。撤销会阻断排队中的调用，并分别报告 `queued_stopped` / `running` / `stopped=False`，不假装杀掉正在跑的操作。批准是一份**本地决定记录**，不是发布者凭证。见 [`docs/architecture/plugin-lifecycle.md`](docs/architecture/plugin-lifecycle.md) 与 [ADR 0017](docs/decisions/0017-plugin-approval-boundary.md)。
 >
-> Phase 2.6.10 去了运行时从不碰的那一半：窗口。英文串直接写死在模板里，更糟的是错误文案由运行时客户端抛什么就拼什么——等视图把它渲染出来，错误码已经丢了，那句散文根本没法翻译。现在界面出 `zh-CN` 与 `en-US` 两版，131 个 key 挂在同一份类型化 schema 上（缺一个 key 是编译错误，不是运行时回退），错误改成结构化、在渲染时才变成人话——所以你在报错还挂在屏幕上时切语言，它会跟着变。选哪个库是被一条约束定死的：Tauri 的 CSP 没有 `unsafe-eval`，而 vue-i18n 9/10 用 `new Function` 编译消息；v11 改成解释 AST，产物里 `new Function` 与 `eval(` 各出现 0 次。打包后的壳**没有验过**——它在构建所用的这台机器上启动即崩——所以「在真实窗口里切换语言」记为未验证，而不是记成已完成。
+> Phase 2.6.10 去了运行时从不碰的那一半：窗口。英文串直接写死在模板里，更糟的是错误文案由运行时客户端抛什么就拼什么——等视图把它渲染出来，错误码已经丢了，那句散文根本没法翻译。现在界面出 `zh-CN` 与 `en-US` 两版，各有 179 个同构 key；错误在渲染时根据稳定错误码生成本地化摘要，原始诊断仍可展开查看。适配器、健康状态、任务名称、日期、大小和错误也会随语言切换；即使运行时离线，仍能打开设置切换语言。选择 vue-i18n v11 的依据是一条约束：Tauri 的 CSP 没有 `unsafe-eval`；v11 解释 AST，产物中 `new Function` 与 `eval(` 均为 0 次。打包后的壳**没有验过**——它在构建所用的这台机器上启动即崩——所以「在真实窗口里切换语言」记为未验证，而不是记成已完成。
 >
 > 流水线是绿的：Python、前端、Rust 三个 job 在每次推送到 `main` 与每个 PR 上跑，平台为 Ubuntu。真实环境测试——真浏览器、真 Blender、真 Commons API——仍是显式开启的，因为它们需要网络和本机 Blender；CI 不假装覆盖它们。
 
@@ -37,7 +39,7 @@ DeskWeave 把 AI Agent、桌面应用、工作流和你自己连在一起——�
 | 进程内事件总线 | **已实现** | `tests/unit/test_events.py` |
 | stdio MCP Server，五个工具，接入桌面 Runtime | **已实现** | `tests/integration/test_mcp_attach_client.py`、`test_mcp_stdio.py`、`test_mcp_reference_tools.py` |
 | 桌面外壳（Tauri 2 + Vue 3）与确认界面 | **已实现** | `apps/desktop/src/views/ReferencesView.test.ts`、`scripts/ui_smoke.py` |
-| 界面语言（`zh-CN`、`en-US`），选择会被记住 | **已实现**——语言选择在「设置」里；131 个 key 挂在同一份类型化 schema 上，缺键或多键都会让构建失败而不是运行时回退；错误文案在渲染时由错误码生成，所以报错挂在屏幕上时切语言也会跟着变。在**打包后的** Tauri 窗口里切换语言**未验证**——该壳在本机启动即崩 | `apps/desktop/src/i18n/locale.test.ts`（13）、`locales.test.ts`（12）、`errors.test.ts`（10）、`language-switch.test.ts`（3）、`views/SettingsView.test.ts`（6）、`docs/development/i18n.md` |
+| 界面语言（`zh-CN`、`en-US`），选择会被记住 | **已实现**——设置页即使在运行时离线时也能打开；两种语言各有 179 个键且结构一致；内置适配器、健康状态、日期、大小、任务名称和错误摘要会随语言切换，原始标识符和诊断仍可查看。在**打包后的** Tauri 窗口里切换语言**未验证**——该壳在本机启动即崩 | `apps/desktop/src/i18n/locale.test.ts`、`locales.test.ts`、`errors.test.ts`、`language-switch.test.ts`、`views/OverviewView.test.ts`、`views/TasksView.test.ts`、`views/ReferencesView.test.ts`、`views/SettingsView.test.ts`、`docs/development/i18n.md` |
 | `filesystem` 连接器（只读，受允许目录约束） | **已实现** | `tests/integration/test_filesystem_adapter.py` |
 | `browser` 连接器——Playwright 真实图片搜索 | **已实现** | `tests/integration/test_browser_real.py`（需显式开启） |
 | `wikimedia` 连接器——公开 Commons API，无需密钥，每张图带许可证与作者 | **已实现** | `tests/integration/test_wikimedia_real.py`（需显式开启）、`tests/unit/test_wikimedia_api.py` |
