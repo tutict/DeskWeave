@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from deskweave_mcp_gateway.__main__ import _standalone_data_dir
-from deskweave_mcp_gateway.attach import GatewayAttachError, discover_runtime_url
+from deskweave_mcp_gateway.attach import (
+    ControlApiRuntime,
+    GatewayAttachError,
+    RuntimeApiError,
+    discover_runtime_url,
+)
 from deskweave_runtime import RuntimeConfig
 
 
@@ -81,3 +86,27 @@ def test_standalone_rejects_the_desktop_data_directory(
     (tmp_path / "runtime.json").write_text("{broken", encoding="utf-8")
     with pytest.raises(GatewayAttachError, match="runtime state"):
         discover_runtime_url(tmp_path)
+
+
+async def test_invoke_plugin_requires_a_result_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = ControlApiRuntime("http://127.0.0.1:1", "token")
+
+    async def reply(payload: object) -> None:
+        async def request_json(method: str, route: str, body: object = None) -> tuple[int, object]:
+            assert (method, route) == ("POST", "/plugins/demo/invoke")
+            return 200, payload
+
+        monkeypatch.setattr(client, "_request_json", request_json)
+
+    await reply({"plugin_id": "demo"})
+    with pytest.raises(RuntimeApiError) as caught:
+        await client.invoke_plugin("demo", {"x": 1})
+    assert caught.value.code == "runtime_protocol_error"
+
+    await reply({"result": ["not", "an", "object"]})
+    with pytest.raises(RuntimeApiError) as caught:
+        await client.invoke_plugin("demo", {"x": 1})
+    assert caught.value.code == "runtime_protocol_error"
+
+    await reply({"result": {"ok": True, "data": {"value": 1}}})
+    assert await client.invoke_plugin("demo", {"x": 1}) == {"ok": True, "data": {"value": 1}}

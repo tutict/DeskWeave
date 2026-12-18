@@ -82,10 +82,15 @@ def _hold(store: str, ready: str) -> int:
     from deskweave_plugin_wasm.locking import acquire, release
 
     lock = acquire(store)
-    Path(ready).write_text(
+    ready_path = Path(ready)
+    # Atomic publish: the parent polls for this file and reads it as soon as it
+    # exists; a non-atomic write lets it observe an empty/partial document.
+    temp_path = ready_path.with_name(f".{ready_path.name}.{os.getpid()}.tmp")
+    temp_path.write_text(
         json.dumps({"pid": os.getpid(), "lock_path": str(lock.lock_path)}),
         encoding="utf-8",
     )
+    os.replace(temp_path, ready_path)
     command = sys.stdin.readline().strip()
     if command == "crash":
         # No finally, no atexit, no finalizer: this is the abnormal-exit case.

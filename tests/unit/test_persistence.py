@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from deskweave_contracts import TaskRecord, TaskStatus, WorkflowRunRecord, WorkflowRunStatus
+import pytest
+
+from deskweave_contracts import (
+    PersistenceError,
+    TaskRecord,
+    TaskStatus,
+    WorkflowRunRecord,
+    WorkflowRunStatus,
+)
 from deskweave_runtime.persistence import (
     LATEST_VERSION,
     Database,
@@ -12,7 +20,7 @@ from deskweave_runtime.persistence import (
     WorkflowRunRepository,
 )
 from deskweave_runtime.persistence import database as database_module
-from deskweave_runtime.persistence.migrations import MIGRATIONS
+from deskweave_runtime.persistence.migrations import MIGRATIONS, Migration
 
 
 async def test_schema_version_is_latest(tmp_path: Path) -> None:
@@ -79,6 +87,42 @@ async def test_task_update_roundtrip(tmp_path: Path) -> None:
         await db.close()
 
 
+async def test_compare_and_set_updates_only_when_the_status_matches(tmp_path: Path) -> None:
+    db = Database(tmp_path / "test.db")
+    await db.initialize()
+    try:
+        runs = WorkflowRunRepository(db)
+        await runs.create(WorkflowRunRecord(run_id="r1", workflow="demo"))
+        tasks = TaskRepository(db)
+        await tasks.create(TaskRecord(task_id="t1", run_id="r1", name="collect"))
+
+        assert (
+            await tasks.update_if_status("t1", TaskStatus.RUNNING, status=TaskStatus.SUCCEEDED)
+            is None
+        )
+        assert (await tasks.get("t1")).status is TaskStatus.PENDING
+
+        updated = await tasks.update_if_status(
+            "t1", TaskStatus.PENDING, status=TaskStatus.RUNNING
+        )
+        assert updated is not None
+        assert updated.status is TaskStatus.RUNNING
+
+        assert (
+            await runs.update_status_if(
+                "r1", WorkflowRunStatus.RUNNING, WorkflowRunStatus.SUCCEEDED
+            )
+            is None
+        )
+        finished = await runs.update_status_if(
+            "r1", WorkflowRunStatus.PENDING, WorkflowRunStatus.SUCCEEDED
+        )
+        assert finished is not None
+        assert finished.status is WorkflowRunStatus.SUCCEEDED
+    finally:
+        await db.close()
+
+
 async def test_task_owner_is_persisted_but_not_part_of_task_record(tmp_path: Path) -> None:
     path = tmp_path / "owned.db"
     db = Database(path)
@@ -107,6 +151,18 @@ async def test_task_owner_is_persisted_but_not_part_of_task_record(tmp_path: Pat
         assert await reopened.schema_version() == 3
     finally:
         await reopened.close()
+
+
+async def test_failed_migration_releases_the_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = Migration(version=1, name="broken", statements=("THIS IS NOT SQL",))
+    monkeypatch.setattr(database_module, "MIGRATIONS", (broken,))
+
+    db = Database(tmp_path / "broken.db")
+    with pytest.raises(PersistenceError):
+        await db.initialize()
+    assert not db.is_open, "a failed initialize must not leave an open connection behind"
 
 
 async def test_v2_database_migration_keeps_existing_tasks_unowned(

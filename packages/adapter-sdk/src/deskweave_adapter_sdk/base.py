@@ -180,6 +180,10 @@ class Adapter(abc.ABC):
             await self._authorize(capability, request)
         except DeskWeaveError as exc:
             return self._failure(request, exc, started)
+        except Exception as exc:
+            # A broken capability declaration, schema, or permission checker must
+            # still surface as a structured failure, not escape ``execute``.
+            return self._unexpected_failure(request, exc, started)
 
         try:
             if request.timeout_seconds is not None:
@@ -202,14 +206,7 @@ class Adapter(abc.ABC):
             )
             return self._failure(request, exc, started)
         except Exception as exc:
-            wrapped = AdapterExecutionError(
-                f"adapter {self.adapter_id!r} raised {type(exc).__name__}: {exc}",
-                details={"adapter_id": self.adapter_id, "type": type(exc).__name__},
-            )
-            self._logger.exception(
-                "adapter %s capability %s raised", self.adapter_id, request.capability
-            )
-            return self._failure(request, wrapped, started, cause=exc)
+            return self._unexpected_failure(request, exc, started)
 
         return OperationResult(
             ok=True,
@@ -218,6 +215,21 @@ class Adapter(abc.ABC):
             started_at=started,
             finished_at=_utcnow(),
         )
+
+    def _unexpected_failure(
+        self, request: OperationRequest, exc: Exception, started: datetime
+    ) -> OperationResult:
+        wrapped = AdapterExecutionError(
+            f"adapter {self.adapter_id!r} raised {type(exc).__name__}: {exc}",
+            details={"adapter_id": self.adapter_id, "type": type(exc).__name__},
+        )
+        self._logger.exception(
+            "adapter %s capability %s raised %s",
+            self.adapter_id,
+            request.capability,
+            type(exc).__name__,
+        )
+        return self._failure(request, wrapped, started, cause=exc)
 
     # -- internals --------------------------------------------------------
     async def _resolve_capability(self, name: str) -> Capability:

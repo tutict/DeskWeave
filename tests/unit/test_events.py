@@ -38,3 +38,21 @@ async def test_history_is_recorded() -> None:
     assert len(bus.history()) == 1
     bus.clear()
     assert bus.history() == []
+
+
+async def test_a_failing_subscriber_does_not_block_the_others() -> None:
+    bus = EventBus()
+    seen: list[str] = []
+
+    def sync_boom(event: Event) -> None:
+        raise RuntimeError("sync subscriber failed")
+
+    async def async_boom(event: Event) -> None:
+        raise RuntimeError("async subscriber failed")
+
+    bus.subscribe(sync_boom)
+    bus.subscribe(async_boom)
+    bus.subscribe(lambda event: seen.append("ok"))
+
+    await bus.publish(Event(type=EventType.RUNTIME_STARTED))
+    assert seen == ["ok"]

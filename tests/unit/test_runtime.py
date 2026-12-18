@@ -121,3 +121,15 @@ async def test_close_disconnects_adapters(config: RuntimeConfig) -> None:
     await adapter.connect()
     await runtime.close()
     assert adapter.disconnect_calls == 1
+
+
+async def test_replacing_an_adapter_disconnects_the_previous_instance(runtime: Runtime) -> None:
+    original = MockAdapter()
+    await runtime.register_adapter(original)
+    await original.connect()
+
+    replacement = MockAdapter()
+    await runtime.register_adapter(replacement, replace=True)
+
+    assert original.disconnect_calls == 1
+    assert runtime.registry.get("mock") is replacement

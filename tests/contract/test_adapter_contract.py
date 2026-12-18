@@ -144,6 +144,34 @@ async def test_permission_checker_allow() -> None:
     assert result.ok is True
 
 
+async def test_permission_checker_crash_is_reported_as_execution_error() -> None:
+    class Broken:
+        async def check(self, request: PermissionRequest) -> PermissionResult:
+            raise RuntimeError("permission store unavailable")
+
+    capability = Capability(name="danger", risk=RiskLevel.HIGH, parameters_schema={})
+    adapter = MockAdapter(capabilities=[capability], permission_checker=Broken())
+    result = await adapter.execute(OperationRequest(capability="danger"))
+    assert result.ok is False
+    assert result.error is not None
+    assert result.error.code == "adapter_execution_error"
+    assert result.error.details.get("type") == "RuntimeError"
+
+
+async def test_capability_lookup_crash_is_reported_as_execution_error() -> None:
+    class BrokenCapabilities(MockAdapter):
+        async def get_capabilities(self):  # type: ignore[override]
+            raise RuntimeError("capability table unavailable")
+
+    result = await BrokenCapabilities().execute(
+        OperationRequest(capability="echo", arguments={"message": "x"})
+    )
+    assert result.ok is False
+    assert result.error is not None
+    assert result.error.code == "adapter_execution_error"
+    assert result.error.details.get("type") == "RuntimeError"
+
+
 def test_validate_arguments_helper() -> None:
     capability = Capability(
         name="echo",

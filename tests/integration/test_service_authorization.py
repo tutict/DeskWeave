@@ -598,6 +598,63 @@ async def test_az_09_preview_is_refused_even_for_the_agents_own_artifact(api: Ap
     assert _header(headers, "Content-Type") == "application/json"
 
 
+async def test_artifact_routes_check_reach_even_when_the_scope_is_granted(api: Api) -> None:
+    """Holding ``artifacts:preview``/``artifacts:open`` is not enough for a foreign task.
+
+    No production credential combines those scopes with ``reach=own`` today, so a
+    synthetic one pins the instance-level check on the metadata, preview and open
+    routes before such a credential ever exists.
+    """
+    ui_task, selected = await _seed_waiting(api, token=UI_TOKEN)
+    blend_id = await _register_blend_artifact(api, task_id=ui_task)
+    token = "scoped-artifact-token"
+    scoped = RuntimeService(
+        api.runtime,
+        token="unused-token",
+        credentials=CredentialSet(
+            [
+                Credential(
+                    "scoped",
+                    Identity.AGENT,
+                    token,
+                    frozenset(
+                        {Scope.ARTIFACTS_READ, Scope.ARTIFACTS_PREVIEW, Scope.ARTIFACTS_OPEN}
+                    ),
+                    TaskReach.OWN,
+                )
+            ]
+        ),
+        host=api.runtime.config.host,
+        port=0,
+    )
+    await scoped.start()
+    try:
+        status, _, payload, _ = await asyncio.to_thread(
+            _call, f"{scoped.url}/artifacts/{selected[0]}", token=token
+        )
+        assert status == 403
+        _assert_scope_denied(payload, scope="artifacts:read", reach="own")
+
+        status, _, payload, _ = await asyncio.to_thread(
+            _call, f"{scoped.url}/artifacts/{selected[0]}/preview", token=token
+        )
+        assert status == 403
+        _assert_scope_denied(payload, scope="artifacts:preview", reach="own")
+
+        status, _, payload, _ = await asyncio.to_thread(
+            _call,
+            f"{scoped.url}/artifacts/{blend_id}/open",
+            token=token,
+            method="POST",
+            body={"action": "reveal"},
+        )
+        assert status == 403
+        _assert_scope_denied(payload, scope="artifacts:open", reach="own")
+        assert api.launches == []
+    finally:
+        await scoped.stop()
+
+
 async def test_az_10_agent_cannot_read_someone_elses_task(api: Api) -> None:
     ui_task, _ = await _seed_waiting(api, token=UI_TOKEN)
     status, _, payload, _ = await _call_async(api, f"/tasks/{ui_task}", token=AGENT_TOKEN)

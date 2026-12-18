@@ -237,8 +237,22 @@ class Runtime:
 
     # -- adapters ---------------------------------------------------------
     async def register_adapter(self, adapter: Adapter, *, replace: bool = False) -> None:
-        """Register an adapter and record its installation metadata."""
+        """Register an adapter and record its installation metadata.
+
+        Replacing an adapter releases the previous instance: otherwise it drops
+        out of the registry still holding its browser/Blender process or socket.
+        """
+        previous: Adapter | None = None
+        if replace and adapter.adapter_id in self._registry:
+            previous = self._registry.get(adapter.adapter_id)
         self._registry.register(adapter, replace=replace)
+        if previous is not None and previous is not adapter:
+            try:
+                await previous.disconnect()
+            except Exception:
+                self._logger.exception(
+                    "failed to disconnect replaced adapter %s", previous.adapter_id
+                )
         descriptor = adapter.descriptor
         await self._installations.upsert(
             descriptor.adapter_id,

@@ -102,6 +102,16 @@ def test_public_numeric_address_is_accepted() -> None:
     validate_remote_url("https://93.184.216.34/reference.png")
 
 
+@pytest.mark.parametrize(
+    "address", ["100.64.0.1", "198.18.0.1", "192.0.0.1", "240.0.0.1", "203.0.113.1"]
+)
+def test_non_globally_routable_addresses_are_rejected(address: str) -> None:
+    # ``is_private`` alone lets shared/CGNAT and documentation ranges through;
+    # the guard must require a globally routable address.
+    with pytest.raises(UnsafeResourceError):
+        validate_remote_url(f"http://{address}/reference.png")
+
+
 # -- content sniffing -----------------------------------------------------
 def test_sniff_png_reports_dimensions() -> None:
     media_type, extension, width, height = sniff_image(make_png(12, 7))
@@ -296,3 +306,30 @@ async def test_declared_oversized_content_length_is_rejected(server: _Server, tm
     downloader = _downloader(tmp_path, max_bytes=1024)
     with pytest.raises(UnsafeResourceError):
         await downloader.download(server.url("/huge.png"), artifact_id="art_decl")
+
+
+async def test_download_connects_to_the_resolved_address_without_resolving_again(
+    server: _Server, tmp_path, monkeypatch
+) -> None:
+    """A DNS answer that changes after validation must not redirect the fetch."""
+    import socket
+
+    real_getaddrinfo = socket.getaddrinfo
+    lookups: list[str] = []
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        lookups.append(host)
+        if host == "rebind.test":
+            if lookups.count("rebind.test") == 1:
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.9", port))]
+        return real_getaddrinfo(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    downloader = _downloader(tmp_path)
+    result = await downloader.download(
+        f"http://rebind.test:{server.port}/ok.png", artifact_id="art_pin"
+    )
+
+    assert result.path.exists()
+    assert lookups.count("rebind.test") == 1, "the hostname must be resolved once per hop"

@@ -6,8 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from deskweave_contracts import ArtifactKind, PermissionDeniedError
+from deskweave_contracts import (
+    ArtifactKind,
+    ArtifactMetadata,
+    ArtifactRef,
+    PermissionDeniedError,
+)
 from deskweave_runtime import Runtime
+from deskweave_runtime.persistence import ArtifactRepository
 
 
 async def test_register_non_file_uri(runtime: Runtime) -> None:
@@ -32,3 +38,23 @@ async def test_register_file_outside_allowed_root_denied(runtime: Runtime, tmp_p
     outside.write_bytes(b"png")
     with pytest.raises(PermissionDeniedError):
         await runtime.artifacts.register(kind=ArtifactKind.IMAGE, uri=outside.as_uri())
+
+
+@pytest.mark.parametrize("exists", [True, False], ids=["existing", "missing"])
+async def test_resolve_path_denies_outside_root_before_checking_existence(
+    runtime: Runtime, tmp_path: Path, exists: bool
+) -> None:
+    outside = tmp_path / "outside.png"
+    if exists:
+        outside.write_bytes(b"png")
+    await ArtifactRepository(runtime.database).create(
+        ArtifactRef(
+            artifact_id="art_outside",
+            kind=ArtifactKind.IMAGE,
+            uri=outside.as_uri(),
+            media_type="image/png",
+            metadata=ArtifactMetadata(),
+        )
+    )
+    with pytest.raises(PermissionDeniedError):
+        await runtime.artifacts.resolve_path("art_outside")

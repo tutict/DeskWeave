@@ -32,7 +32,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from typing import Any
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from deskweave_contracts import UnsafeResourceError
 
@@ -73,15 +74,13 @@ def _is_public_ip(value: str) -> bool:
         or address.is_multicast
         or address.is_reserved
         or address.is_unspecified
+        # ``is_private`` is False for shared/CGNAT (100.64.0.0/10) and benchmark
+        # ranges; only globally routable addresses may be fetched.
+        or not address.is_global
     )
 
 
-def validate_remote_url(url: str, *, max_redirects: int = DEFAULT_MAX_REDIRECTS) -> None:
-    """Reject URLs that must never be fetched.
-
-    Raises :class:`~deskweave_contracts.UnsafeResourceError` with a diagnostic
-    reason. This is the default guard used by :class:`ImageDownloader`.
-    """
+def _split_http_url(url: str) -> tuple[SplitResult, str, int]:
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"}:
         raise UnsafeResourceError(
@@ -96,28 +95,59 @@ def validate_remote_url(url: str, *, max_redirects: int = DEFAULT_MAX_REDIRECTS)
     host = parts.hostname
     if not host:
         raise UnsafeResourceError("URL has no host", details={"url": url})
-    port = parts.port or (443 if parts.scheme == "https" else 80)
-    if port not in _ALLOWED_PORTS:
+    try:
+        port = parts.port
+    except ValueError as exc:
         raise UnsafeResourceError(
-            f"port {port} is not allowed; only 80 and 443 are permitted",
-            details={"url": url},
-        )
+            f"URL has an invalid port: {exc}", details={"url": url}
+        ) from exc
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80
+    return parts, host, port
 
+
+def _resolve_addresses(url: str, host: str, port: int) -> tuple[str, ...]:
     try:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
         raise UnsafeResourceError(
             f"could not resolve host {host!r}: {exc}", details={"url": url}
         ) from exc
-    addresses = {info[4][0] for info in infos}
+    addresses = tuple(dict.fromkeys(info[4][0] for info in infos))
     if not addresses:
         raise UnsafeResourceError(f"host {host!r} resolved to no addresses", details={"url": url})
+    return addresses
+
+
+def _public_addresses_for(url: str) -> tuple[SplitResult, str, int, tuple[str, ...]]:
+    """Parse ``url``, validate it, and return the verified addresses of one lookup.
+
+    The returned addresses are the ones the caller must connect to; resolving
+    again at connect time is exactly the DNS-rebinding window this closes.
+    """
+    parts, host, port = _split_http_url(url)
+    if port not in _ALLOWED_PORTS:
+        raise UnsafeResourceError(
+            f"port {port} is not allowed; only 80 and 443 are permitted",
+            details={"url": url},
+        )
+    addresses = _resolve_addresses(url, host, port)
     for address in addresses:
         if not _is_public_ip(address):
             raise UnsafeResourceError(
                 f"host {host!r} resolves to a non-public address ({address}); refusing to fetch",
                 details={"url": url, "address": address},
             )
+    return parts, host, port, addresses
+
+
+def validate_remote_url(url: str, *, max_redirects: int = DEFAULT_MAX_REDIRECTS) -> None:
+    """Reject URLs that must never be fetched.
+
+    Raises :class:`~deskweave_contracts.UnsafeResourceError` with a diagnostic
+    reason. This is the default guard used by :class:`ImageDownloader`.
+    """
+    _public_addresses_for(url)
 
 
 def sniff_image(data: bytes) -> tuple[str, str, int | None, int | None]:
@@ -251,8 +281,8 @@ class ImageDownloader:
         deadline = time.monotonic() + self._timeout
         current = url
         for _ in range(self._max_redirects + 1):
-            self._guard(current)
-            status, headers, body = self._fetch(current, deadline)
+            parts, host, port, addresses = self._hop_target(current)
+            status, headers, body = self._fetch(current, parts, host, port, addresses, deadline)
             if status in _REDIRECT_CODES:
                 location = headers.get("location")
                 if not location:
@@ -307,78 +337,140 @@ class ImageDownloader:
             height=height,
         )
 
-    def _fetch(self, url: str, deadline: float) -> tuple[int, dict[str, str], bytes]:
+    def _hop_target(self, url: str) -> tuple[SplitResult, str, int, tuple[str, ...]]:
+        """Validate one hop and return the exact addresses to dial for it."""
+        if self._guard is validate_remote_url:
+            return _public_addresses_for(url)
+        # A custom guard owns the policy; still resolve once here so the
+        # connection cannot re-resolve to a different address.
+        self._guard(url)
         parts = urlsplit(url)
         host = parts.hostname
-        if host is None:
+        if not host:
             raise UnsafeResourceError("URL has no host", details={"url": url})
-        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            port = parts.port
+        except ValueError as exc:
+            raise UnsafeResourceError(
+                f"URL has an invalid port: {exc}", details={"url": url}
+            ) from exc
+        if port is None:
+            port = 443 if parts.scheme == "https" else 80
+        addresses = _resolve_addresses(url, host, port)
+        return parts, host, port, addresses
+
+    def _fetch(
+        self,
+        url: str,
+        parts: SplitResult,
+        host: str,
+        port: int,
+        addresses: tuple[str, ...],
+        deadline: float,
+    ) -> tuple[int, dict[str, str], bytes]:
         path = urlunsplit(("", "", parts.path or "/", parts.query, ""))
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise UnsafeResourceError("download deadline exceeded", details={"url": url})
+        # ``Address`` is pinned to a verified IP, so the Host header and TLS
+        # identity must still name the original authority.
+        host_header = parts.netloc.rsplit("@", 1)[-1]
+        request_headers = {
+            "Host": host_header,
+            "User-Agent": _USER_AGENT,
+            # Advertise only what ``sniff_image`` accepts and what the
+            # Blender connector can load. Advertising AVIF invites
+            # servers to return a format we would then have to reject.
+            "Accept": "image/webp,image/png,image/jpeg,image/gif,image/bmp,*/*;q=0.5",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
 
-        if parts.scheme == "https":
-            connection: http.client.HTTPConnection = http.client.HTTPSConnection(
-                host,
-                port,
-                timeout=min(remaining, self._timeout),
-                context=ssl.create_default_context(),
-            )
-        else:
-            connection = http.client.HTTPConnection(
-                host, port, timeout=min(remaining, self._timeout)
-            )
-
-        try:
-            connection.request(
-                "GET",
-                path,
-                headers={
-                    "User-Agent": _USER_AGENT,
-                    # Advertise only what ``sniff_image`` accepts and what the
-                    # Blender connector can load. Advertising AVIF invites
-                    # servers to return a format we would then have to reject.
-                    "Accept": "image/webp,image/png,image/jpeg,image/gif,image/bmp,*/*;q=0.5",
-                    "Accept-Language": "en-US,en;q=0.9",
-                },
-            )
-            response = connection.getresponse()
-            headers = {key.lower(): value for key, value in response.getheaders()}
-            declared = headers.get("content-length")
-            if declared is not None:
+        last_error: Exception | None = None
+        for address in addresses:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise UnsafeResourceError("download deadline exceeded", details={"url": url})
+            timeout = min(remaining, self._timeout)
+            if parts.scheme == "https":
+                connection: http.client.HTTPConnection = _PinnedHTTPSConnection(
+                    address,
+                    port,
+                    server_hostname=host,
+                    timeout=timeout,
+                    context=ssl.create_default_context(),
+                )
+            else:
+                connection = http.client.HTTPConnection(address, port, timeout=timeout)
+            try:
                 try:
-                    if int(declared) > self._max_bytes:
-                        raise UnsafeResourceError(
-                            f"declared size {declared} exceeds limit {self._max_bytes}",
-                            details={"url": url, "max_bytes": self._max_bytes},
-                        )
-                except ValueError:
-                    pass
+                    connection.connect()
+                except OSError as exc:
+                    last_error = exc
+                    continue
+                try:
+                    connection.request("GET", path, headers=request_headers)
+                    response = connection.getresponse()
+                    headers = {key.lower(): value for key, value in response.getheaders()}
+                    declared = headers.get("content-length")
+                    if declared is not None:
+                        try:
+                            if int(declared) > self._max_bytes:
+                                raise UnsafeResourceError(
+                                    f"declared size {declared} exceeds limit {self._max_bytes}",
+                                    details={"url": url, "max_bytes": self._max_bytes},
+                                )
+                        except ValueError:
+                            pass
 
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                if time.monotonic() > deadline:
-                    raise UnsafeResourceError("download deadline exceeded", details={"url": url})
-                chunk = response.read(_CHUNK)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > self._max_bytes:
+                    chunks: list[bytes] = []
+                    total = 0
+                    while True:
+                        if time.monotonic() > deadline:
+                            raise UnsafeResourceError(
+                                "download deadline exceeded", details={"url": url}
+                            )
+                        chunk = response.read(_CHUNK)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > self._max_bytes:
+                            raise UnsafeResourceError(
+                                f"response exceeds the {self._max_bytes} byte limit",
+                                details={"url": url, "max_bytes": self._max_bytes},
+                            )
+                        chunks.append(chunk)
+                    return response.status, headers, b"".join(chunks)
+                except (OSError, http.client.HTTPException) as exc:
                     raise UnsafeResourceError(
-                        f"response exceeds the {self._max_bytes} byte limit",
-                        details={"url": url, "max_bytes": self._max_bytes},
-                    )
-                chunks.append(chunk)
-            return response.status, headers, b"".join(chunks)
-        except (OSError, http.client.HTTPException) as exc:
+                        f"could not fetch {url}: {type(exc).__name__}: {exc}",
+                        details={"url": url},
+                    ) from exc
+            finally:
+                connection.close()
+
+        if last_error is not None:
             raise UnsafeResourceError(
-                f"could not fetch {url}: {type(exc).__name__}: {exc}",
+                f"could not fetch {url}: {type(last_error).__name__}: {last_error}",
                 details={"url": url},
-            ) from exc
-        finally:
-            connection.close()
+            ) from last_error
+        raise UnsafeResourceError(f"could not fetch {url}: no addresses", details={"url": url})
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS to a pre-validated IP address, authenticating the original hostname.
+
+    ``HTTPSConnection`` would dial ``host`` (a second DNS lookup, i.e. a
+    rebinding window). This subclass dials the pinned address and passes the
+    original hostname as SNI / certificate name.
+    """
+
+    def __init__(self, address: str, port: int, *, server_hostname: str, **kwargs: Any) -> None:
+        super().__init__(address, port, **kwargs)
+        self._server_hostname = server_hostname
+
+    def connect(self) -> None:
+        http.client.HTTPConnection.connect(self)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self._server_hostname)
 
 
 def _absolute_location(current: str, location: str) -> str:

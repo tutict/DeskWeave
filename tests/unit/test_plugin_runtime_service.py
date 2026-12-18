@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from deskweave_contracts import ValidationError
 from deskweave_plugin_wasm.errors import PluginNotApprovedError
 from deskweave_runtime import Runtime, RuntimeConfig
 from support.wasm_plugins import EXAMPLE_DIR
@@ -30,6 +31,13 @@ async def test_import_pins_the_package_without_approving_or_activating_it(
     assert plugin["approved_capabilities"] == []
     assert str(EXAMPLE_DIR) not in json.dumps(plugin)
     assert len(list(runtime.plugins.root.rglob("*.wasm"))) == 1
+
+
+async def test_importing_a_missing_directory_is_a_validation_error(
+    runtime: Runtime, tmp_path: Path
+) -> None:
+    with pytest.raises(ValidationError):
+        await runtime.plugins.import_directory(tmp_path / "does-not-exist")
 
 
 async def test_failed_plugin_copy_leaves_no_partial_package_and_allows_retry(
@@ -136,3 +144,39 @@ async def test_runtime_restart_does_not_reactivate_a_previously_active_plugin(
             await restarted.plugins.invoke("reference-metadata", {"images": []})
     finally:
         await restarted.close()
+
+
+async def test_revoke_waits_for_an_in_flight_activate_and_clears_it(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    await runtime.plugins.import_directory(EXAMPLE_DIR)
+    await runtime.plugins.approve("reference-metadata", ["reference.metadata.validate"])
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    lifecycle = runtime.plugins._lifecycle  # type: ignore[attr-defined]
+    original_activate = lifecycle.activate
+
+    async def slow_activate(module_path, manifest_path):
+        entered.set()
+        await release.wait()
+        return await original_activate(module_path, manifest_path)
+
+    monkeypatch.setattr(lifecycle, "activate", slow_activate)
+
+    activating = asyncio.create_task(runtime.plugins.activate("reference-metadata"))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    revoking = asyncio.create_task(runtime.plugins.revoke("reference-metadata"))
+    await asyncio.sleep(0.05)
+    assert not revoking.done(), (
+        "revoke must wait for the in-flight activate instead of racing it"
+    )
+
+    release.set()
+    await activating
+    await revoking
+    assert runtime.plugins._active == {}  # type: ignore[attr-defined]
+    summary = (await runtime.plugins.inspect("reference-metadata"))["plugin"]
+    assert summary["active_this_session"] is False

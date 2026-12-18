@@ -23,8 +23,9 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import ValidationError as PydanticValidationError
 
-from deskweave_contracts import CollectionRequest, DeskWeaveError
+from deskweave_contracts import CollectionRequest, DeskWeaveError, ValidationError
 from deskweave_runtime import Runtime
 
 from .attach import ControlApiRuntime
@@ -150,9 +151,29 @@ def build_server(runtime: Runtime | ControlApiRuntime, *, name: str = "deskweave
         limit: int = 6,
         source: str | None = None,
     ) -> str:
-        request = CollectionRequest.model_validate(
-            {"query": query, "limit": limit, **({"source": source} if source else {})}
-        )
+        try:
+            request = CollectionRequest.model_validate(
+                {"query": query, "limit": limit, **({"source": source} if source else {})}
+            )
+        except PydanticValidationError as exc:
+            # The tool's JSON Schema only checks JSON types; domain bounds
+            # (non-empty query, limit range, known source) belong in the
+            # structured payload so the session stays usable.
+            return _failure(
+                ValidationError(
+                    "invalid collection request",
+                    details={
+                        "errors": [
+                            {
+                                "loc": [str(part) for part in error["loc"]],
+                                "msg": error["msg"],
+                                "type": error["type"],
+                            }
+                            for error in exc.errors()
+                        ]
+                    },
+                )
+            )
         try:
             task = await backend.start_collection(request)
         except DeskWeaveError as exc:

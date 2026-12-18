@@ -45,6 +45,10 @@ _ALLOWED_TASK_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     TaskStatus.CANCELLED: frozenset(),
 }
 
+#: Compare-and-set retries when a concurrent writer moves a row between the
+#: transition check and the guarded update.
+_CAS_RETRIES = 5
+
 _ALLOWED_RUN_TRANSITIONS: dict[WorkflowRunStatus, frozenset[WorkflowRunStatus]] = {
     WorkflowRunStatus.PENDING: frozenset(
         {WorkflowRunStatus.RUNNING, WorkflowRunStatus.FAILED, WorkflowRunStatus.CANCELLED}
@@ -108,21 +112,37 @@ class WorkflowEngine:
         error: ErrorInfo | None = None,
         result: dict | None = None,
     ) -> TaskRecord:
-        current = await self._tasks.get(task_id)
-        self._check_task_transition(current.status, status)
-        task = await self._tasks.update(task_id, status=status, error=error, result=result)
-        await self._emit_task(task)
-        return task
+        for _ in range(_CAS_RETRIES):
+            current = await self._tasks.get(task_id)
+            self._check_task_transition(current.status, status)
+            # Guarded write: if another writer moved the task after the read,
+            # the update matches no row and the check is redone on fresh state.
+            task = await self._tasks.update_if_status(
+                task_id, current.status, status=status, error=error, result=result
+            )
+            if task is not None:
+                await self._emit_task(task)
+                return task
+        raise LifecycleError(
+            f"task {task_id!r} status changed concurrently",
+            details={"from": current.status.value, "to": status.value},
+        )
 
     async def cancel_task(self, task_id: str) -> TaskRecord:
         return await self.set_task_status(task_id, TaskStatus.CANCELLED)
 
     async def finish_run(self, run_id: str, status: WorkflowRunStatus) -> WorkflowRunRecord:
-        current = await self._runs.get(run_id)
-        self._check_run_transition(current.status, status)
-        run = await self._runs.update_status(run_id, status)
-        await self._emit_run(run)
-        return run
+        for _ in range(_CAS_RETRIES):
+            current = await self._runs.get(run_id)
+            self._check_run_transition(current.status, status)
+            run = await self._runs.update_status_if(run_id, current.status, status)
+            if run is not None:
+                await self._emit_run(run)
+                return run
+        raise LifecycleError(
+            f"workflow run {run_id!r} status changed concurrently",
+            details={"from": current.status.value, "to": status.value},
+        )
 
     async def list_tasks(
         self,

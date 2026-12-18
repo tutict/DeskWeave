@@ -37,8 +37,10 @@ branch on ``code`` without parsing prose.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import logging
+import socket
 import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,6 +50,8 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import ValidationError as PydanticValidationError
 
 from deskweave_contracts import (
+    AdapterTimeoutError,
+    ArtifactRef,
     CollectionRequest,
     ConfirmRequest,
     DeskWeaveError,
@@ -86,6 +90,10 @@ DEFAULT_REQUEST_TIMEOUT = 30.0
 
 #: A confirmation drives Blender, which can legitimately take minutes.
 CONFIRM_TIMEOUT = 240.0
+
+#: Extra wait beyond the request deadline before the handler thread stops
+#: waiting for a blocked event loop and reports the timeout itself.
+_CANCEL_GRACE = 5.0
 
 #: Page size for task lists. ``reach=own`` applies it after filtering, never
 #: before: truncating first would hide an agent's own task behind fifty others.
@@ -293,6 +301,10 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+class _ServerV6(_Server):
+    address_family = socket.AF_INET6
+
+
 def _default_credentials(token: str, agent_token: str | None) -> CredentialSet:
     """Build the credential table from the two configured tokens.
 
@@ -362,7 +374,8 @@ class RuntimeService:
 
     @property
     def url(self) -> str:
-        return f"http://{self._host}:{self.port}"
+        host = f"[{self._host}]" if ":" in self._host else self._host
+        return f"http://{host}:{self.port}"
 
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -372,7 +385,8 @@ class RuntimeService:
             task_ids = await self._runtime.workflow.list_task_ids_by_owner(credential.credential_id)
             for task_id in task_ids:
                 self._issued.record(credential.credential_id, task_id)
-        server = _Server((self._host, self._port), _Handler)
+        server_class = _ServerV6 if ":" in self._host else _Server
+        server = server_class((self._host, self._port), _Handler)
         server.service = self  # type: ignore[attr-defined]
         self._server = server
         self._thread = threading.Thread(
@@ -514,9 +528,9 @@ class RuntimeService:
         if pattern == "/artifacts/{id}":
             return self._artifact_metadata(context, params["id"])
         if pattern == "/artifacts/{id}/preview":
-            return self._preview(params["id"])
+            return self._preview(context, params["id"])
         if pattern == "/artifacts/{id}/open":
-            return self._open_artifact(params["id"], body)
+            return self._open_artifact(context, params["id"], body)
         if pattern == "/plugins":
             return Response(200, self._run(self._runtime.plugins.list_plugins()))
         if pattern == "/plugins/import":
@@ -579,6 +593,20 @@ class RuntimeService:
         view = self._run(self._confirm_task(task_id, request), timeout=CONFIRM_TIMEOUT)
         return Response(200, view)
 
+    def _require_artifact(
+        self, context: CallContext, artifact_id: str, scope: Scope
+    ) -> ArtifactRef:
+        """Load an artifact and enforce the caller's task reach on its owner.
+
+        Every artifact route (metadata, preview bytes, OS open) must pass through
+        here: having the scope is not the same as being allowed to see the task
+        that produced the artifact.
+        """
+        artifact = self._run(self._runtime.artifacts.get(artifact_id))
+        if not context.may_see_artifact(artifact.task_id):
+            raise ScopeDenied(scope, reach=context.reach)
+        return artifact
+
     def _artifact_metadata(self, context: CallContext, artifact_id: str) -> Response:
         """Artifact metadata (no ``uri``), filtered by reach.
 
@@ -588,12 +616,11 @@ class RuntimeService:
         unavoidable without denormalising ownership onto the artifact; ids are
         32 random hex characters, so it is not enumerable.
         """
-        artifact = self._run(self._runtime.artifacts.get(artifact_id))
-        if not context.may_see_artifact(artifact.task_id):
-            raise ScopeDenied(Scope.ARTIFACTS_READ, reach=context.reach)
+        artifact = self._require_artifact(context, artifact_id, Scope.ARTIFACTS_READ)
         return Response(200, {"artifact": public_artifact(artifact)})
 
-    def _preview(self, artifact_id: str) -> Response:
+    def _preview(self, context: CallContext, artifact_id: str) -> Response:
+        self._require_artifact(context, artifact_id, Scope.ARTIFACTS_PREVIEW)
         body, media_type = self._run(self._read_artifact(artifact_id))
         return Response(
             200,
@@ -602,7 +629,7 @@ class RuntimeService:
             headers={"Content-Security-Policy": "default-src 'none'; sandbox"},
         )
 
-    def _open_artifact(self, artifact_id: str, body: bytes) -> Response:
+    def _open_artifact(self, context: CallContext, artifact_id: str, body: bytes) -> Response:
         """Hand a verified artifact file to the OS (user-initiated).
 
         The response never contains the path: the webview asked for an id and an
@@ -614,6 +641,7 @@ class RuntimeService:
             raise ValidationError(
                 "an artifact action is required", details={"allowed": sorted(ACTIONS)}
             )
+        self._require_artifact(context, artifact_id, Scope.ARTIFACTS_OPEN)
         opened = self._run(self._runtime.opener.open(artifact_id, action))
         return Response(200, {"artifact": opened})
 
@@ -697,15 +725,42 @@ class RuntimeService:
     def _run(self, coro: Any, *, timeout: float = DEFAULT_REQUEST_TIMEOUT) -> Any:
         if self._loop is None:
             raise RuntimeError("service is not started")
-        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        try:
-            return future.result(timeout=timeout)
-        except TimeoutError:
+        holder: list[asyncio.Task[Any]] = []
+
+        async def _guarded() -> Any:
+            task = asyncio.ensure_future(coro)
+            holder.append(task)
+            done, _pending = await asyncio.wait({task}, timeout=timeout)
+            if task in done:
+                return task.result()
+            # Cancel on the loop thread: cancelling the concurrent future from
+            # the handler thread is a no-op once the task is running.
+            task.cancel()
+            await asyncio.wait({task})
+            raise _RuntimeCallTimeout
+
+        future = asyncio.run_coroutine_threadsafe(_guarded(), self._loop)
+        done, _pending = concurrent.futures.wait([future], timeout=timeout + _CANCEL_GRACE)
+        if future not in done:
             future.cancel()
-            raise ValidationError(
-                f"runtime did not answer within {timeout:.0f}s",
-                details={"timeout_seconds": timeout},
-            ) from None
+            if holder and not holder[0].done():
+                self._loop.call_soon_threadsafe(holder[0].cancel)
+            raise _timeout_error(timeout)
+        try:
+            return future.result()
+        except _RuntimeCallTimeout:
+            raise _timeout_error(timeout) from None
+
+
+class _RuntimeCallTimeout(Exception):
+    """Internal marker: the task outlived the control-call deadline."""
+
+
+def _timeout_error(timeout: float) -> AdapterTimeoutError:
+    return AdapterTimeoutError(
+        f"runtime did not answer within {timeout:.0f}s",
+        details={"timeout_seconds": timeout},
+    )
 
 
 def _serialise_view(view: ReferenceTaskView) -> dict[str, Any]:

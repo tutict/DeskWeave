@@ -155,12 +155,19 @@ class ArtifactStore:
                 details={"artifact_id": artifact_id},
             )
         path = self._local_path(artifact.uri)
-        if path is None or not path.is_file():
+        if path is None:
             raise NotFoundError(
                 f"artifact file for {artifact_id!r} is missing",
                 details={"artifact_id": artifact_id},
             )
+        # Containment before existence: an artifact outside the allowed roots must
+        # be PermissionDenied whether or not the file is on disk.
         self._check_uri(artifact.uri)
+        if not path.is_file():
+            raise NotFoundError(
+                f"artifact file for {artifact_id!r} is missing",
+                details={"artifact_id": artifact_id},
+            )
         return path
 
     async def read_bytes(

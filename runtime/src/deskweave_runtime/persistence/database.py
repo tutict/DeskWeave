@@ -53,20 +53,24 @@ class Database:
             Path(self._path).parent.mkdir(parents=True, exist_ok=True)
         try:
             conn = await aiosqlite.connect(self._path)
+            # Publish the handle before any PRAGMA/migration so every failure path
+            # (including a cancelled startup) closes it through ``close()``.
+            self._conn = conn
             conn.row_factory = aiosqlite.Row
             await conn.execute("PRAGMA foreign_keys = ON")
             if self._path != _MEMORY:
                 await conn.execute("PRAGMA journal_mode = WAL")
-            self._conn = conn
             await self._apply_migrations()
-        except PersistenceError:
-            raise
-        except Exception as exc:
+        except BaseException as exc:
             await self.close()
-            raise PersistenceError(
-                f"failed to initialize database at {self._path!r}: {exc}",
-                details={"path": self._path},
-            ) from exc
+            if isinstance(exc, PersistenceError):
+                raise
+            if isinstance(exc, Exception):
+                raise PersistenceError(
+                    f"failed to initialize database at {self._path!r}: {exc}",
+                    details={"path": self._path},
+                ) from exc
+            raise
 
     async def close(self) -> None:
         """Close the connection. Safe to call multiple times."""
@@ -116,6 +120,17 @@ class Database:
     async def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> None:
         await self.connection.execute(sql, parameters)
         await self.connection.commit()
+
+    async def execute_rowcount(self, sql: str, parameters: tuple[Any, ...] = ()) -> int:
+        """Like :meth:`execute`, but return how many rows the statement changed.
+
+        Callers use this for compare-and-set updates: ``rowcount == 0`` means the
+        row no longer matched the ``WHERE`` guard and nothing was written.
+        """
+        async with self.connection.execute(sql, parameters) as cursor:
+            changed = cursor.rowcount
+        await self.connection.commit()
+        return changed
 
     async def fetchone(self, sql: str, parameters: tuple[Any, ...] = ()) -> aiosqlite.Row | None:
         async with self.connection.execute(sql, parameters) as cursor:

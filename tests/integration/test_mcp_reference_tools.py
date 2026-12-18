@@ -241,3 +241,22 @@ async def test_missing_required_argument_is_a_protocol_error(runtime: Runtime) -
         assert result.is_error is True
 
     await _with_session(runtime, body)
+
+
+async def test_invalid_collection_parameters_are_reported_as_data(runtime: Runtime) -> None:
+    await install_fakes(runtime)
+
+    async def body(session: ClientSession) -> None:
+        result = await session.call_tool("collect_reference_images", {"query": "", "limit": 2})
+        assert result.is_error is False, "a domain validation refusal must stay data"
+        payload = _payload(result)
+        assert payload["ok"] is False
+        assert payload["error"]["code"] == "validation_error"
+
+        result = await session.call_tool(
+            "collect_reference_images", {"query": "anime", "limit": 0}
+        )
+        assert result.is_error is False
+        assert _payload(result)["error"]["code"] == "validation_error"
+
+    await _with_session(runtime, body)

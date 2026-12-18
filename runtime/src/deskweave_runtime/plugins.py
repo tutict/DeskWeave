@@ -73,7 +73,13 @@ class RuntimePluginManager:
 
     async def import_directory(self, source: str | Path) -> dict[str, Any]:
         async with self._lock:
-            source_dir = Path(source).resolve(strict=True)
+            try:
+                source_dir = Path(source).resolve(strict=True)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise ValidationError(
+                    "select a folder containing a plugin manifest",
+                    details={"reason": type(exc).__name__},
+                ) from exc
             if not source_dir.is_dir():
                 raise ValidationError("select a folder containing a plugin manifest")
             manifests = sorted(
@@ -238,33 +244,37 @@ class RuntimePluginManager:
         }
 
     async def revoke(self, plugin_id: str) -> dict[str, Any]:
-        self._revoking.add(plugin_id)
-        try:
-            report = await self._lifecycle.revoke(
-                plugin_id, reason="revoked from the DeskWeave desktop UI"
-            )
-            self._active.pop(plugin_id, None)
-            return {
-                "plugin": await self._plugin_summary(plugin_id),
-                "revocation": {
-                    "revoked_grants": list(report.revoked_grants),
-                    "was_active": report.was_active,
-                    "queued_stopped": report.queued_stopped,
-                    "running": report.running,
-                    "stopped": report.stopped,
-                },
-            }
-        finally:
-            self._revoking.discard(plugin_id)
+        # Serialised with ``activate`` so a concurrent activation cannot write
+        # the plugin back into ``self._active`` after it has been revoked.
+        async with self._lock:
+            self._revoking.add(plugin_id)
+            try:
+                report = await self._lifecycle.revoke(
+                    plugin_id, reason="revoked from the DeskWeave desktop UI"
+                )
+                self._active.pop(plugin_id, None)
+                return {
+                    "plugin": await self._plugin_summary(plugin_id),
+                    "revocation": {
+                        "revoked_grants": list(report.revoked_grants),
+                        "was_active": report.was_active,
+                        "queued_stopped": report.queued_stopped,
+                        "running": report.running,
+                        "stopped": report.stopped,
+                    },
+                }
+            finally:
+                self._revoking.discard(plugin_id)
 
     async def uninstall(self, plugin_id: str) -> dict[str, Any]:
-        self._revoking.add(plugin_id)
-        try:
-            record = await self._lifecycle.uninstall(plugin_id)
-            self._active.pop(plugin_id, None)
-            return {"plugin_id": record.plugin_id, "state": record.state.value}
-        finally:
-            self._revoking.discard(plugin_id)
+        async with self._lock:
+            self._revoking.add(plugin_id)
+            try:
+                record = await self._lifecycle.uninstall(plugin_id)
+                self._active.pop(plugin_id, None)
+                return {"plugin_id": record.plugin_id, "state": record.state.value}
+            finally:
+                self._revoking.discard(plugin_id)
 
     async def close(self) -> int:
         self._active.clear()

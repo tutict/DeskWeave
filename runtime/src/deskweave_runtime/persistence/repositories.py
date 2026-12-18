@@ -74,6 +74,19 @@ class WorkflowRunRepository:
         )
         return await self.get(run_id)
 
+    async def update_status_if(
+        self, run_id: str, expected: WorkflowRunStatus, status: WorkflowRunStatus
+    ) -> WorkflowRunRecord | None:
+        """Compare-and-set status update; ``None`` if the status already moved."""
+        changed = await self._db.execute_rowcount(
+            "UPDATE workflow_run SET status = ?, updated_at = ?"
+            " WHERE run_id = ? AND status = ?",
+            (status.value, utcnow_iso(), run_id, expected.value),
+        )
+        if not changed:
+            return None
+        return await self.get(run_id)
+
     async def list(self, *, limit: int | None = None) -> list[WorkflowRunRecord]:
         sql = "SELECT * FROM workflow_run ORDER BY created_at"
         params: tuple[Any, ...] = ()
@@ -132,6 +145,35 @@ class TaskRepository:
         error: ErrorInfo | None = None,
         result: dict[str, Any] | None = None,
     ) -> TaskRecord:
+        await self._update_row(task_id, None, status=status, error=error, result=result)
+        return await self.get(task_id)
+
+    async def update_if_status(
+        self,
+        task_id: str,
+        expected: TaskStatus,
+        *,
+        status: TaskStatus,
+        error: ErrorInfo | None = None,
+        result: dict[str, Any] | None = None,
+    ) -> TaskRecord | None:
+        """Compare-and-set update; ``None`` when the stored status is not ``expected``."""
+        changed = await self._update_row(
+            task_id, expected, status=status, error=error, result=result
+        )
+        if not changed:
+            return None
+        return await self.get(task_id)
+
+    async def _update_row(
+        self,
+        task_id: str,
+        expected: TaskStatus | None,
+        *,
+        status: TaskStatus | None,
+        error: ErrorInfo | None,
+        result: dict[str, Any] | None,
+    ) -> bool:
         sets: list[str] = ["updated_at = ?"]
         params: list[Any] = [utcnow_iso()]
         if status is not None:
@@ -144,10 +186,11 @@ class TaskRepository:
             sets.append("result = ?")
             params.append(json.dumps(result))
         params.append(task_id)
-        await self._db.execute(
-            f"UPDATE task SET {', '.join(sets)} WHERE task_id = ?", tuple(params)
-        )
-        return await self.get(task_id)
+        sql = f"UPDATE task SET {', '.join(sets)} WHERE task_id = ?"
+        if expected is not None:
+            sql += " AND status = ?"
+            params.append(expected.value)
+        return await self._db.execute_rowcount(sql, tuple(params)) > 0
 
     async def list(
         self,

@@ -57,9 +57,9 @@ async def _run(args: argparse.Namespace | None = None) -> int:
     standalone_dir = _standalone_data_dir(config)
     standalone_config = config.model_copy(update={"data_dir": standalone_dir})
     runtime = await Runtime.create(standalone_config)
-    await runtime.start()
-    await register_default_adapters(runtime, logger=logger)
     try:
+        await runtime.start()
+        await register_default_adapters(runtime, logger=logger)
         server = build_server(runtime)
         logger.info(
             "MCP gateway ready (standalone db=%s)", standalone_config.resolved_database_path

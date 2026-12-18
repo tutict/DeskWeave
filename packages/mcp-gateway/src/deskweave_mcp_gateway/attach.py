@@ -149,7 +149,12 @@ class ControlApiRuntime:
         _status, response = await self._request_json(
             "POST", f"/plugins/{plugin_id}/invoke", {"payload": payload}
         )
-        return response["result"]
+        result = response.get("result")
+        if not isinstance(result, dict):
+            raise RuntimeApiError(
+                "runtime_protocol_error", "Runtime returned an invalid plugin invocation"
+            )
+        return result
 
     async def _request_json(
         self, method: str, route: str, body: Mapping[str, Any] | None = None

@@ -44,7 +44,12 @@ class Holder:
         deadline = time.monotonic() + PROBE_TIMEOUT
         while time.monotonic() < deadline:
             if self.ready.is_file():
-                return json.loads(self.ready.read_text(encoding="utf-8"))
+                try:
+                    return json.loads(self.ready.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    # A ready file written by an older helper can be observed
+                    # mid-write; poll again until it parses or the child dies.
+                    pass
             if self.process.poll() is not None:
                 _out, err = self.process.communicate()
                 raise AssertionError(f"the holder exited without taking the lock: {err}")

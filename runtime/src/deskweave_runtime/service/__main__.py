@@ -28,6 +28,8 @@ import signal
 import sys
 from pathlib import Path
 
+from deskweave_contracts import ConfigError
+
 from ..bootstrap import register_default_adapters
 from ..config import RuntimeConfig
 from ..logging import configure_logging, get_logger
@@ -63,7 +65,25 @@ def _build_config(args: argparse.Namespace) -> RuntimeConfig:
         overrides["log_level"] = args.log_level
     if args.token is not None:
         overrides["token"] = args.token or None
-    return base.model_copy(update=overrides)
+    if not overrides:
+        return base
+    # Re-validate the merged mapping: ``model_copy(update=...)`` skips field
+    # validators, which would let ``--host 0.0.0.0`` or ``--port 70000`` past the
+    # loopback-only / range checks.
+    try:
+        return RuntimeConfig.model_validate({**base.model_dump(), **overrides})
+    except ValueError as exc:
+        raise ConfigError(f"invalid runtime configuration: {exc}") from exc
+
+
+def _state_host(host: str) -> str:
+    """Return the IP literal recorded in ``runtime.json`` for a bind host.
+
+    ``localhost`` is a valid loopback bind address but the MCP gateway refuses
+    hostnames in the state file, so discovery would fail if it were written
+    verbatim. The server binds IPv4 for that name, hence ``127.0.0.1``.
+    """
+    return "127.0.0.1" if host == "localhost" else host
 
 
 async def _run(args: argparse.Namespace) -> int:
@@ -74,52 +94,59 @@ async def _run(args: argparse.Namespace) -> int:
     token = config.token or secrets.token_urlsafe(32)
 
     runtime = await Runtime.create(config)
-    await runtime.start()
-    await register_default_adapters(runtime, logger=logger)
-
-    # Reconcile tasks a previous process left non-terminal. This runs after the
-    # adapters are registered (recovery asks the target adapter to verify what it
-    # may already have written) and before the API serves requests (so it can
-    # never race a live collection or confirmation).
-    recovered = await runtime.recover()
-    for outcome in recovered:
-        logger.warning(
-            "recovery: task %s %s -> %s (%s)",
-            outcome.task_id,
-            outcome.action,
-            outcome.status.value,
-            outcome.detail or "no detail",
-        )
-
-    service = RuntimeService(
-        runtime,
-        token=token,
-        agent_token=config.agent_token,
-        host=config.host,
-        port=config.port,
-    )
-    await service.start()
-
-    _write_state_file(config, service.port, service.url, logger)
-
-    if args.announce:
-        print(
-            json.dumps(
-                {"event": "ready", "host": config.host, "port": service.port, "pid": _pid()}
-            ),
-            flush=True,
-        )
-
-    loop = asyncio.get_running_loop()
-    _install_signal_handlers(loop, service)
-
-    logger.info("runtime service ready at %s", service.url)
+    service: RuntimeService | None = None
     try:
+        await runtime.start()
+        await register_default_adapters(runtime, logger=logger)
+
+        # Reconcile tasks a previous process left non-terminal. This runs after the
+        # adapters are registered (recovery asks the target adapter to verify what it
+        # may already have written) and before the API serves requests (so it can
+        # never race a live collection or confirmation).
+        recovered = await runtime.recover()
+        for outcome in recovered:
+            logger.warning(
+                "recovery: task %s %s -> %s (%s)",
+                outcome.task_id,
+                outcome.action,
+                outcome.status.value,
+                outcome.detail or "no detail",
+            )
+
+        service = RuntimeService(
+            runtime,
+            token=token,
+            agent_token=config.agent_token,
+            host=config.host,
+            port=config.port,
+        )
+        await service.start()
+
+        _write_state_file(config, service.port, service.url, logger)
+
+        if args.announce:
+            print(
+                json.dumps(
+                    {
+                        "event": "ready",
+                        "host": _state_host(config.host),
+                        "port": service.port,
+                        "pid": _pid(),
+                    }
+                ),
+                flush=True,
+            )
+
+        loop = asyncio.get_running_loop()
+        _install_signal_handlers(loop, service)
+
+        logger.info("runtime service ready at %s", service.url)
         await service.wait_shutdown()
+        return 0
     finally:
-        await service.stop()
+        if service is not None:
+            await service.stop()
         await runtime.close()
-    return 0
 
 
 def _install_signal_handlers(loop: asyncio.AbstractEventLoop, service: RuntimeService) -> None:
@@ -152,7 +179,7 @@ def _write_state_file(config: RuntimeConfig, port: int, url: str, logger: loggin
             state_path,
         )
 
-    payload = {"host": config.host, "port": port, "url": url, "pid": _pid()}
+    payload = {"host": _state_host(config.host), "port": port, "url": url, "pid": _pid()}
     state_path.write_text(json.dumps(payload), encoding="utf-8")
 
 
@@ -185,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
         return asyncio.run(_run(args))
+    except ConfigError as exc:
+        print(f"deskweave-runtime: invalid configuration: {exc}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:  # pragma: no cover - interactive
         return 130
 
