@@ -16,6 +16,7 @@
 const enUS = {
   common: {
     refresh: "Refresh",
+    refreshing: "Refreshing…",
     retry: "Retry",
     clear: "Clear",
     loading: "Loading…",

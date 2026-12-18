@@ -13,6 +13,7 @@ import type { MessageSchema } from "./en-US";
 const zhCN: MessageSchema = {
   common: {
     refresh: "刷新",
+    refreshing: "刷新中…",
     retry: "重试",
     clear: "清除",
     loading: "加载中…",

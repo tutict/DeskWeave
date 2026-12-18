@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import ErrorState from "./components/ErrorState.vue";
@@ -35,13 +35,84 @@ const tabs = computed<readonly { id: TabId; label: string }[]>(() => [
   { id: "settings", label: t("app.tabs.settings") },
 ]);
 
+/** The only tabs fed by `useRuntime`; the others load their own data on mount. */
+const AUTO_REFRESH_MS = 2000;
+
+function isRuntimeTab(tab: TabId): boolean {
+  return tab === "overview" || tab === "tasks";
+}
+
+function isActiveStatus(status: string): boolean {
+  return status === "running" || status === "pending";
+}
+
 const active = ref<TabId>("overview");
-const { state, error, health, adapters, tasks, refresh } = useRuntime();
+const { state, refreshing, error, health, adapters, tasks, refresh } = useRuntime();
 const source = connectionSource();
 
 const runtimeState = computed(() => health.value?.state ?? "unknown");
+const hasActiveTask = computed(() => tasks.value.some((task) => isActiveStatus(task.status)));
 
-onMounted(refresh);
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopPolling(): void {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+/** Poll while the visible screen shows in-flight work so statuses settle on their own. */
+function syncPolling(): void {
+  if (isRuntimeTab(active.value) && hasActiveTask.value) {
+    if (pollTimer === null) {
+      pollTimer = setInterval(() => {
+        void refresh({ background: true });
+      }, AUTO_REFRESH_MS);
+    }
+  } else {
+    stopPolling();
+  }
+}
+
+/** Re-read without blanking the screen when it already shows data. */
+function refreshInBackground(): void {
+  void refresh({ background: state.value === "ready" });
+}
+
+function refreshNow(): void {
+  if (refreshing.value) return;
+  refreshInBackground();
+}
+
+function refreshWhenVisible(): void {
+  if (document.visibilityState === "hidden" || !isRuntimeTab(active.value)) return;
+  if (refreshing.value) return;
+  refreshInBackground();
+}
+
+watch(active, (tab) => {
+  // Views remount on tab switch; re-read here so Overview and Tasks show the
+  // latest runtime state instead of the snapshot taken when the app started.
+  if (isRuntimeTab(tab) && !(state.value === "loading" && refreshing.value)) {
+    refreshInBackground();
+  }
+  syncPolling();
+});
+
+watch(hasActiveTask, syncPolling);
+
+onMounted(() => {
+  void refresh();
+  window.addEventListener("focus", refreshWhenVisible);
+  document.addEventListener("visibilitychange", refreshWhenVisible);
+});
+
+onBeforeUnmount(() => {
+  stopPolling();
+  window.removeEventListener("focus", refreshWhenVisible);
+  document.removeEventListener("visibilitychange", refreshWhenVisible);
+});
 </script>
 
 <template>
@@ -60,8 +131,14 @@ onMounted(refresh);
         <span class="muted" :title="source">{{
           t("app.via", { source: connectionLabel(source) })
         }}</span>
-        <button type="button" class="refresh" :disabled="state === 'loading'" @click="refresh">
-          {{ t("common.refresh") }}
+        <button
+          type="button"
+          class="refresh"
+          :disabled="refreshing"
+          :aria-busy="refreshing"
+          @click="refreshNow"
+        >
+          {{ refreshing ? t("common.refreshing") : t("common.refresh") }}
         </button>
       </div>
     </header>

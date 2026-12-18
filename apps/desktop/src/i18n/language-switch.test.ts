@@ -82,6 +82,8 @@ beforeEach(() => {
 
 describe("switching language while the app is running", () => {
   it("keeps the language picker usable when the runtime is offline", async () => {
+    // One rejection for the initial load, one for the re-read when Overview is reopened.
+    fetchHealthMock.mockRejectedValueOnce(new RuntimeUnavailableError("runtime is not running"));
     fetchHealthMock.mockRejectedValueOnce(new RuntimeUnavailableError("runtime is not running"));
     const wrapper = mount(App);
     await flushPromises();
@@ -99,6 +101,7 @@ describe("switching language while the app is running", () => {
     );
 
     await nav[0]!.trigger("click");
+    await flushPromises();
     expect(wrapper.text()).toContain("本地运行时不可用。");
     expect(wrapper.get("details").text()).toContain("runtime is not running");
     expect(wrapper.text()).not.toContain("The local runtime is unavailable.");
