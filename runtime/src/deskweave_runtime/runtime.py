@@ -17,9 +17,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from deskweave_adapter_sdk import Adapter, AdapterRegistry
+from deskweave_adapter_sdk import Adapter, AdapterRegistry, ArtifactLauncher
 from deskweave_contracts import (
     AdapterDescriptor,
+    ArtifactOpenError,
+    DeskWeaveError,
     Event,
     EventType,
     ExecutionRecord,
@@ -87,7 +89,11 @@ class Runtime:
             downloader=ImageDownloader(self._artifact_root),
             logger=get_logger("artifacts"),
         )
-        self._opener = ArtifactOpener(self._artifacts, logger=get_logger("artifacts.open"))
+        self._opener = ArtifactOpener(
+            self._artifacts,
+            resolve_open_command=self._resolve_open_command,
+            logger=get_logger("artifacts.open"),
+        )
         self._registry = AdapterRegistry(
             permission_checker=self._permissions,
             resource_resolver=self._artifacts.resolve_path,
@@ -282,6 +288,29 @@ class Runtime:
         composition root knows which ones.
         """
         self._references.register_source(source, adapter_id)
+
+    def _resolve_open_command(self, path: Path, media_type: str) -> tuple[str, ...] | None:
+        """Ask registered adapters how to open ``path`` in their application.
+
+        Adapters own application knowledge (the runtime core does not import
+        Blender); the first adapter implementing :class:`ArtifactLauncher` that
+        claims the artifact supplies the full command. A missing application is
+        an open failure, not an invitation to fall through to the OS picker.
+        """
+        for adapter in list(self._registry):
+            if not isinstance(adapter, ArtifactLauncher):
+                continue
+            try:
+                command = adapter.open_command(path, media_type=media_type)
+            except DeskWeaveError as exc:
+                info = exc.to_info()
+                raise ArtifactOpenError(
+                    f"no application is available to open this artifact: {info.message}",
+                    details={"media_type": media_type, "reason": info.code},
+                ) from exc
+            if command:
+                return tuple(command)
+        return None
 
     async def list_adapters(self) -> list[AdapterDescriptor]:
         return self._registry.list_descriptors()

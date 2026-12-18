@@ -175,7 +175,7 @@ const hasPlugins = computed(() => plugins.value.length > 0);
             <h3>{{ plugin.name }}</h3>
             <p class="muted">{{ plugin.description }}</p>
           </div>
-          <span class="state">{{ pluginStateLabel(plugin.state) }}</span>
+          <span class="plugin-state">{{ pluginStateLabel(plugin.state) }}</span>
         </header>
 
         <dl class="facts">
@@ -333,7 +333,7 @@ const hasPlugins = computed(() => plugins.value.length > 0);
   color: var(--dw-muted);
   font-size: var(--dw-text-sm);
 }
-.state {
+.plugin-state {
   flex: none;
   padding: 2px 9px;
   border: 1px solid var(--dw-border);

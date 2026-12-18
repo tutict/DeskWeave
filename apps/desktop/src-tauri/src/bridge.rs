@@ -27,6 +27,21 @@ const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Confirmation may launch Blender, which is allowed to take minutes.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(240);
+/// Opening an artifact is answered by the runtime's own 20 s deadline, so the
+/// bridge waits past it and lets the structured open error come back instead
+/// of misreporting a slow shell as an unreachable runtime.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Deadline for one bridged runtime call, by route.
+fn request_timeout(path: &str) -> Duration {
+    if path.contains("/confirm") {
+        CONFIRM_TIMEOUT
+    } else if path.ends_with("/open") {
+        OPEN_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT
+    }
+}
 
 /// An HTTP agent that refuses to follow redirects.
 ///
@@ -187,11 +202,7 @@ impl RuntimeBridge {
         body: Option<&Value>,
     ) -> Result<Value, BridgeError> {
         let url = self.url_for(path)?;
-        let timeout = if path.contains("/confirm") {
-            CONFIRM_TIMEOUT
-        } else {
-            REQUEST_TIMEOUT
-        };
+        let timeout = request_timeout(path);
         let authorization = format!("Bearer {}", self.inner.token);
         let agent = no_redirect_agent();
 
@@ -468,6 +479,14 @@ mod tests {
         assert!(is_allowed("POST", "/tasks/task_abc123/confirm"));
         assert!(is_allowed("POST", "/tasks/task_abc123/cancel"));
         assert!(is_allowed("POST", "/artifacts/art_abc123/open"));
+    }
+
+    #[test]
+    fn open_and_confirm_get_longer_deadlines_than_regular_calls() {
+        assert_eq!(request_timeout("/health"), REQUEST_TIMEOUT);
+        assert_eq!(request_timeout("/artifacts/art_abc123/open"), OPEN_TIMEOUT);
+        assert!(OPEN_TIMEOUT > Duration::from_secs(20));
+        assert_eq!(request_timeout("/tasks/task_abc/confirm"), CONFIRM_TIMEOUT);
     }
 
     #[test]

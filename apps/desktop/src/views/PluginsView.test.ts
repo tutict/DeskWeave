@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -127,10 +131,10 @@ describe("localised plugin errors", () => {
     const wrapper = mount(PluginsView);
     await flushPromises();
 
-    expect(wrapper.get(".state").text()).toBe("Unknown state");
+    expect(wrapper.get(".plugin-state").text()).toBe("Unknown state");
     setLocale("zh-CN", { persist: false });
     await flushPromises();
-    expect(wrapper.get(".state").text()).toBe("未知状态");
+    expect(wrapper.get(".plugin-state").text()).toBe("未知状态");
     expect(wrapper.text()).toContain("A third-party plugin.");
   });
 
@@ -178,5 +182,28 @@ describe("localised plugin errors", () => {
     setLocale("zh-CN", { persist: false });
     await flushPromises();
     expect(wrapper.get(".error span").text()).toBe("插件当前状态不允许此操作。");
+  });
+
+  it("keeps the plugin status badge out of the shared state component class", async () => {
+    vi.mocked(fetchPlugins).mockResolvedValue({
+      plugins: [],
+      publisher_verification: "content_only",
+    });
+
+    const empty = mount(PluginsView);
+    await flushPromises();
+
+    // Scoped styles from this view reach a child component's root element, so a
+    // `.state` badge rule here would deform EmptyState/LoadingState/ErrorState.
+    expect(empty.find(".state--empty").exists()).toBe(true);
+    expect(empty.find(".plugin-state").exists()).toBe(false);
+
+    const source = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "PluginsView.vue"),
+      "utf8",
+    );
+    expect(source).toMatch(/\.plugin-state\s*\{/);
+    expect(source).not.toMatch(/^\s*\.state\s*\{/m);
+    expect(source).not.toContain('class="state"');
   });
 });

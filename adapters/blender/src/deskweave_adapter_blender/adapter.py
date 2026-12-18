@@ -149,6 +149,21 @@ class BlenderAdapter(Adapter):
         """No long-lived process is held, so this is just a status reset."""
         self._set_status(AdapterStatus.DISCONNECTED)
 
+    # -- opening ----------------------------------------------------------
+    def open_command(self, path: Path, *, media_type: str) -> tuple[str, ...] | None:
+        """Open a saved ``.blend`` in the interactive Blender installation.
+
+        This does not depend on the OS ``.blend`` association, which a fresh
+        install frequently does not register. ``info()`` raises
+        :class:`~deskweave_contracts.AdapterConnectionError` when no usable
+        Blender is installed, so the caller can report that instead of
+        silently falling back to a picker.
+        """
+        if media_type != "application/x-blender" and path.suffix.lower() != ".blend":
+            return None
+        info = self._runner.info()
+        return (str(info.executable), str(path))
+
     # -- recovery ---------------------------------------------------------
     async def find_output(self, *, task_id: str, arguments: dict[str, Any]) -> Path | None:
         """Return the ``.blend`` a previous attempt already wrote, if any.

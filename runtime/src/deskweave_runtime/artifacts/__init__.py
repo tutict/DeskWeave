@@ -9,7 +9,15 @@ from .downloader import (
     sniff_image,
     validate_remote_url,
 )
-from .opener import ACTIONS, OPEN, REVEAL, ArtifactOpener, LaunchPlan, plan_launch
+from .opener import (
+    ACTIONS,
+    OPEN,
+    REVEAL,
+    ArtifactOpener,
+    LaunchPlan,
+    OpenCommandResolver,
+    plan_launch,
+)
 from .store import DEFAULT_PREVIEW_MAX_BYTES, ArtifactStore, ensure_artifact_root
 
 __all__ = [
@@ -23,6 +31,7 @@ __all__ = [
     "DownloadedImage",
     "ImageDownloader",
     "LaunchPlan",
+    "OpenCommandResolver",
     "ensure_artifact_root",
     "plan_launch",
     "sniff_image",

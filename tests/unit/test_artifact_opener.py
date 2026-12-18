@@ -8,12 +8,18 @@ is injected, so these tests never open Explorer or Blender.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
+from deskweave_adapter_blender import BlenderAdapter
+from deskweave_adapter_blender.runner import BlenderInfo
 from deskweave_contracts import (
+    AdapterConnectionError,
     ArtifactKind,
     ArtifactOpenError,
     NotFoundError,
@@ -150,3 +156,177 @@ def test_a_launch_failure_is_an_error_not_a_silent_no_op(tmp_path: Path) -> None
         ArtifactOpener._launch_detached(plan)
     assert excinfo.value.to_info().code == "artifact_open_failed"
     assert excinfo.value.details["program"] == "definitely-not-a-real-program-xyz"
+
+
+# -- adapter-supplied open commands ---------------------------------------
+async def test_open_uses_the_command_resolved_by_an_adapter(runtime: Runtime) -> None:
+    artifact_id, path = await _model_artifact(runtime)
+    plans: list[LaunchPlan] = []
+    asked: list[tuple[Path, str]] = []
+
+    def resolver(artifact_path: Path, media_type: str) -> tuple[str, ...]:
+        asked.append((artifact_path, media_type))
+        return ("C:/Program Files/Blender/blender.exe", str(artifact_path))
+
+    opener = ArtifactOpener(
+        runtime.artifacts,
+        platform="win32",
+        launch=plans.append,
+        resolve_open_command=resolver,
+    )
+
+    payload = await opener.open(artifact_id, "open")
+
+    assert payload["opened"] is True
+    assert asked == [(path, "application/x-blender")]
+    assert len(plans) == 1
+    assert plans[0].program == "C:/Program Files/Blender/blender.exe"
+    assert plans[0].arguments == (str(path),)
+    assert plans[0].action == "open"
+
+
+async def test_reveal_never_asks_an_adapter_for_an_open_command(runtime: Runtime) -> None:
+    artifact_id, _ = await _model_artifact(runtime)
+    plans: list[LaunchPlan] = []
+
+    def resolver(_path: Path, _media_type: str) -> tuple[str, ...]:
+        raise AssertionError("reveal must not resolve an application")
+
+    opener = ArtifactOpener(
+        runtime.artifacts,
+        platform="win32",
+        launch=plans.append,
+        resolve_open_command=resolver,
+    )
+
+    await opener.open(artifact_id, "reveal")
+
+    assert plans[0].program == "explorer"
+
+
+async def test_open_falls_back_to_the_platform_plan_when_no_adapter_claims_it(
+    runtime: Runtime,
+) -> None:
+    artifact_id, _ = await _model_artifact(runtime)
+    plans: list[LaunchPlan] = []
+    opener = ArtifactOpener(
+        runtime.artifacts,
+        platform="linux",
+        launch=plans.append,
+        resolve_open_command=lambda _path, _media_type: None,
+    )
+
+    await opener.open(artifact_id, "open")
+
+    assert plans[0].program == "xdg-open"
+    assert plans[0].arguments[0].endswith("plane.blend")
+
+
+async def test_open_rejects_an_empty_adapter_command(runtime: Runtime) -> None:
+    artifact_id, _ = await _model_artifact(runtime)
+    plans: list[LaunchPlan] = []
+    opener = ArtifactOpener(
+        runtime.artifacts,
+        platform="win32",
+        launch=plans.append,
+        resolve_open_command=lambda _path, _media_type: (),
+    )
+
+    with pytest.raises(ArtifactOpenError) as excinfo:
+        await opener.open(artifact_id, "open")
+    assert plans == []
+    assert "empty" in str(excinfo.value)
+
+
+async def test_a_slow_launch_does_not_block_the_event_loop(runtime: Runtime) -> None:
+    """The launch runs in a worker thread, not on the runtime's event loop."""
+    artifact_id, _ = await _model_artifact(runtime)
+    order: list[str] = []
+
+    def launch(_plan: LaunchPlan) -> None:
+        time.sleep(0.2)
+        order.append("launch")
+
+    opener = ArtifactOpener(runtime.artifacts, platform="win32", launch=launch)
+
+    async def ticker() -> None:
+        await asyncio.sleep(0.05)
+        order.append("tick")
+
+    await asyncio.wait_for(
+        asyncio.gather(opener.open(artifact_id, "reveal"), ticker()), timeout=2.0
+    )
+    assert order == ["tick", "launch"]
+
+
+async def test_a_slow_open_command_resolver_does_not_block_the_event_loop(
+    runtime: Runtime,
+) -> None:
+    """Adapters may probe for their application; that work is off the loop too."""
+    artifact_id, _ = await _model_artifact(runtime)
+    order: list[str] = []
+
+    def resolver(_path: Path, _media_type: str) -> tuple[str, ...] | None:
+        time.sleep(0.2)
+        order.append("resolve")
+        return None
+
+    opener = ArtifactOpener(
+        runtime.artifacts,
+        platform="win32",
+        launch=lambda _plan: order.append("launch"),
+        resolve_open_command=resolver,
+    )
+
+    async def ticker() -> None:
+        await asyncio.sleep(0.05)
+        order.append("tick")
+
+    await asyncio.wait_for(asyncio.gather(opener.open(artifact_id, "open"), ticker()), timeout=2.0)
+    assert order == ["tick", "resolve", "launch"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows shell integration")
+def test_windows_association_failure_fails_fast_without_a_picker(tmp_path: Path) -> None:
+    target = tmp_path / "plane.deskweave-unassociated"
+    target.write_bytes(b"x")
+
+    with pytest.raises(ArtifactOpenError) as excinfo:
+        ArtifactOpener._launch_detached(LaunchPlan("open", target, None, ()))
+
+    assert excinfo.value.to_info().code == "artifact_open_failed"
+    assert excinfo.value.details["os_error"] != 0
+
+
+# -- runtime wiring --------------------------------------------------------
+class _StubRunner:
+    def __init__(self, executable: Path | None) -> None:
+        self._executable = executable
+
+    def info(self) -> BlenderInfo:
+        if self._executable is None:
+            raise AdapterConnectionError("no Blender executable found")
+        return BlenderInfo(executable=self._executable, version="5.2.0")
+
+
+async def test_runtime_resolves_blenders_open_command_from_its_adapter(runtime: Runtime) -> None:
+    adapter = BlenderAdapter(runner=_StubRunner(Path("C:/Blender/blender.exe")))  # type: ignore[arg-type]
+    await runtime.register_adapter(adapter)
+    path = Path("C:/data/artifacts/cat.blend")
+
+    assert runtime._resolve_open_command(path, "application/x-blender") == (
+        str(Path("C:/Blender/blender.exe")),
+        str(path),
+    )
+    assert runtime._resolve_open_command(Path("C:/data/cat.jpg"), "image/jpeg") is None
+
+
+async def test_runtime_reports_a_missing_blender_as_an_open_failure(runtime: Runtime) -> None:
+    adapter = BlenderAdapter(runner=_StubRunner(None))  # type: ignore[arg-type]
+    await runtime.register_adapter(adapter)
+
+    with pytest.raises(ArtifactOpenError) as excinfo:
+        runtime._resolve_open_command(Path("C:/data/cat.blend"), "application/x-blender")
+
+    assert excinfo.value.details["reason"] == "adapter_connection_error"
+    assert "no Blender executable found" in str(excinfo.value)

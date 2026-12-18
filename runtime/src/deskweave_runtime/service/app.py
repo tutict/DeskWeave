@@ -51,6 +51,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from deskweave_contracts import (
     AdapterTimeoutError,
+    ArtifactOpenError,
     ArtifactRef,
     CollectionRequest,
     ConfirmRequest,
@@ -90,6 +91,11 @@ DEFAULT_REQUEST_TIMEOUT = 30.0
 
 #: A confirmation drives Blender, which can legitimately take minutes.
 CONFIRM_TIMEOUT = 240.0
+
+#: Handing an artifact to the OS is quick unless the platform shell hangs; keep
+#: it below the desktop bridge's own timeout so the caller gets a structured
+#: open failure instead of a generic "runtime unreachable".
+OPEN_TIMEOUT = 20.0
 
 #: Extra wait beyond the request deadline before the handler thread stops
 #: waiting for a blocked event loop and reports the timeout itself.
@@ -642,7 +648,13 @@ class RuntimeService:
                 "an artifact action is required", details={"allowed": sorted(ACTIONS)}
             )
         self._require_artifact(context, artifact_id, Scope.ARTIFACTS_OPEN)
-        opened = self._run(self._runtime.opener.open(artifact_id, action))
+        try:
+            opened = self._run(self._runtime.opener.open(artifact_id, action), timeout=OPEN_TIMEOUT)
+        except AdapterTimeoutError as exc:
+            raise ArtifactOpenError(
+                "the operating system did not accept the launch in time",
+                details={"action": action, "timeout_seconds": OPEN_TIMEOUT},
+            ) from exc
         return Response(200, {"artifact": opened})
 
     async def _collect(
