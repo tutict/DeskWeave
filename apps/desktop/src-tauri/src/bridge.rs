@@ -21,9 +21,31 @@ use tauri_plugin_dialog::DialogExt;
 
 /// Largest request body forwarded to the runtime. Every body is a small JSON object.
 const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Largest artifact preview the shell will inline as a data URL. Mirrors the
+/// runtime's own preview bound (`DEFAULT_PREVIEW_MAX_BYTES`).
+const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Confirmation may launch Blender, which is allowed to take minutes.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(240);
+
+/// An HTTP agent that refuses to follow redirects.
+///
+/// ureq follows up to 5 redirects by default. A 3xx from the runtime would then
+/// be chased automatically, and the request headers travel with it — handing the
+/// runtime token to whatever host the `Location` names. Redirects come back as
+/// ordinary 3xx responses here and are rejected explicitly instead.
+fn no_redirect_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().redirects(0).build()
+}
+
+fn redirect_refused(status: u16) -> BridgeError {
+    BridgeError {
+        status,
+        code: "runtime_redirect_refused".to_string(),
+        message: "the runtime answered with a redirect, which is not followed".to_string(),
+        details: Value::Null,
+    }
+}
 
 #[derive(Clone)]
 pub struct RuntimeBridge {
@@ -171,9 +193,11 @@ impl RuntimeBridge {
             REQUEST_TIMEOUT
         };
         let authorization = format!("Bearer {}", self.inner.token);
+        let agent = no_redirect_agent();
 
         let response = match method {
-            "GET" => ureq::get(&url)
+            "GET" => agent
+                .get(&url)
                 .set("Authorization", &authorization)
                 .set("Accept", "application/json")
                 .timeout(timeout)
@@ -188,7 +212,8 @@ impl RuntimeBridge {
                         "request body exceeds {MAX_BODY_BYTES} bytes"
                     )));
                 }
-                ureq::post(&url)
+                agent
+                    .post(&url)
                     .set("Authorization", &authorization)
                     .set("Accept", "application/json")
                     .set("Content-Type", "application/json")
@@ -204,6 +229,9 @@ impl RuntimeBridge {
 
         match response {
             Ok(response) => {
+                if (300..400).contains(&response.status()) {
+                    return Err(redirect_refused(response.status()));
+                }
                 let text = response.into_string().map_err(|err| {
                     BridgeError::local(format!("could not read the response: {err}"))
                 })?;
@@ -212,6 +240,9 @@ impl RuntimeBridge {
                 })
             }
             Err(ureq::Error::Status(code, response)) => {
+                if (300..400).contains(&code) {
+                    return Err(redirect_refused(code));
+                }
                 let text = response.into_string().unwrap_or_default();
                 Err(parse_error(code, &text))
             }
@@ -227,18 +258,30 @@ impl RuntimeBridge {
     /// Fetch an artifact preview as a data URL.
     ///
     /// The token must not reach the webview, so the bytes are fetched here and
-    /// handed over inline. Preview size is bounded by the runtime (8 MiB).
+    /// handed over inline. The runtime bounds previews to 8 MiB, but the shell
+    /// does not trust that: the size is enforced again while reading.
     pub fn preview_data_url(&self, artifact_id: &str) -> Result<String, BridgeError> {
         if !is_id(artifact_id) {
             return Err(BridgeError::local("invalid artifact id"));
         }
         let url = format!("{}/artifacts/{artifact_id}/preview", self.inner.base_url);
-        let response = ureq::get(&url)
+        let agent = no_redirect_agent();
+        let response = agent
+            .get(&url)
             .set("Authorization", &format!("Bearer {}", self.inner.token))
             .timeout(REQUEST_TIMEOUT)
             .call();
         match response {
             Ok(response) => {
+                if (300..400).contains(&response.status()) {
+                    return Err(redirect_refused(response.status()));
+                }
+                let declared = response
+                    .header("content-length")
+                    .and_then(|value| value.parse::<u64>().ok());
+                if declared.is_some_and(|length| length > MAX_PREVIEW_BYTES as u64) {
+                    return Err(preview_too_large(declared.unwrap_or(0)));
+                }
                 let media_type = response
                     .header("content-type")
                     .unwrap_or("application/octet-stream")
@@ -246,16 +289,23 @@ impl RuntimeBridge {
                 let mut bytes = Vec::new();
                 response
                     .into_reader()
+                    .take((MAX_PREVIEW_BYTES as u64) + 1)
                     .read_to_end(&mut bytes)
                     .map_err(|err| {
                         BridgeError::local(format!("could not read the preview: {err}"))
                     })?;
+                if bytes.len() > MAX_PREVIEW_BYTES {
+                    return Err(preview_too_large(bytes.len() as u64));
+                }
                 Ok(format!(
                     "data:{media_type};base64,{}",
                     base64_encode(&bytes)
                 ))
             }
             Err(ureq::Error::Status(code, response)) => {
+                if (300..400).contains(&code) {
+                    return Err(redirect_refused(code));
+                }
                 let text = response.into_string().unwrap_or_default();
                 Err(parse_error(code, &text))
             }
@@ -266,6 +316,17 @@ impl RuntimeBridge {
                 details: Value::Null,
             }),
         }
+    }
+}
+
+fn preview_too_large(size: u64) -> BridgeError {
+    BridgeError {
+        status: 0,
+        code: "preview_failed".to_string(),
+        message: format!(
+            "artifact preview is {size} bytes, above the {MAX_PREVIEW_BYTES} byte limit"
+        ),
+        details: Value::Null,
     }
 }
 
@@ -437,5 +498,61 @@ mod tests {
         assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
         assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    /// Serve one canned HTTP response on a loopback port and return the base URL.
+    fn serve_once(response: &'static str) -> String {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback listener");
+        let address = listener.local_addr().expect("listener address");
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        format!("http://127.0.0.1:{}", address.port())
+    }
+
+    #[test]
+    fn redirects_are_refused_without_following() {
+        let base_url = serve_once(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/steal\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let bridge = RuntimeBridge::new(base_url, "test-token".to_string(), None);
+        let error = bridge
+            .request("GET", "/health", None)
+            .expect_err("a redirect must not be followed");
+        assert_eq!(error.code, "runtime_redirect_refused");
+        assert_eq!(error.status, 302);
+
+        let base_url = serve_once(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/steal\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let bridge = RuntimeBridge::new(base_url, "test-token".to_string(), None);
+        let error = bridge
+            .preview_data_url("art_abc")
+            .expect_err("a redirect must not be followed");
+        assert_eq!(error.code, "runtime_redirect_refused");
+    }
+
+    #[test]
+    fn preview_larger_than_the_limit_is_refused() {
+        let base_url = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\
+             Content-Length: 999999999\r\nConnection: close\r\n\r\n",
+        );
+        let bridge = RuntimeBridge::new(base_url, "test-token".to_string(), None);
+        let error = bridge
+            .preview_data_url("art_abc")
+            .expect_err("an oversized preview must be refused");
+        assert_eq!(error.code, "preview_failed");
+        assert!(error.message.contains("byte limit"));
     }
 }

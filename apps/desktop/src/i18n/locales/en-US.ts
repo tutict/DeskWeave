@@ -337,6 +337,8 @@ const enUS = {
       unauthorized: "The runtime rejected the request token.",
       method_not_allowed: "The runtime does not accept this request method on that endpoint.",
       runtime_error: "The runtime returned an error response that could not be parsed.",
+      runtime_redirect_refused:
+        "The runtime answered with an unexpected redirect, which was not followed.",
       internal_error: "The runtime hit an internal error.",
       preview_failed: "The preview could not be loaded.",
       interrupted: "The task was interrupted and did not finish.",

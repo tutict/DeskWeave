@@ -13,10 +13,10 @@
 //! exit, and only then force-kill. A Windows Job Object as a backstop makes sure
 //! nothing the runtime spawned outlives this process.
 
-use std::io::{BufRead, BufReader};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -59,12 +59,6 @@ impl RuntimeProcess {
     /// render the real reason.
     pub fn start(data_dir: PathBuf) -> Self {
         let token = uuid::Uuid::new_v4().to_string();
-        let port = match free_loopback_port() {
-            Some(port) => port,
-            None => {
-                return Self::failed("could not reserve a loopback port for the runtime".into());
-            }
-        };
 
         let python = match resolve_python() {
             Some(python) => python,
@@ -79,15 +73,19 @@ impl RuntimeProcess {
 
         let mut command = Command::new(&python);
         command
-            .args(["-m", "deskweave_runtime.service"])
+            .args(["-m", "deskweave_runtime.service", "--announce"])
             .env("DESKWEAVE_HOST", "127.0.0.1")
-            .env("DESKWEAVE_PORT", port.to_string())
+            // Port 0 lets the OS choose inside the runtime itself. Picking a
+            // port here by binding and dropping a listener leaves a window in
+            // which another process can take it; the `--announce` handshake
+            // reports the port actually bound instead.
+            .env("DESKWEAVE_PORT", "0")
             .env("DESKWEAVE_DATA_DIR", &data_dir)
             .env("DESKWEAVE_TOKEN", &token)
             .env("DESKWEAVE_LOG_LEVEL", "INFO")
             .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
         #[cfg(windows)]
@@ -137,15 +135,40 @@ impl RuntimeProcess {
             });
         }
 
-        let base_url = format!("http://127.0.0.1:{port}");
+        // The reader owns stdout for the child's whole lifetime, so the pipe
+        // buffer can never fill and stall the runtime after startup.
+        let announced = child.stdout.take().map(read_announced_port);
+
         let mut process = Self {
             child: Some(child),
             job,
-            base_url: base_url.clone(),
+            base_url: String::new(),
             token: token.clone(),
             error: None,
             supervised,
         };
+
+        let port = match announced.map(|receiver| receiver.recv_timeout(STARTUP_TIMEOUT)) {
+            Some(Ok(Some(port))) => port,
+            Some(Ok(None)) => {
+                let outcome = process.stop_with_grace(GRACEFUL_SHUTDOWN_TIMEOUT);
+                eprintln!("[deskweave] startup failed, runtime stop: {outcome:?}");
+                return Self::failed(
+                    "the Python runtime exited before announcing a listening port".into(),
+                );
+            }
+            _ => {
+                let outcome = process.stop_with_grace(GRACEFUL_SHUTDOWN_TIMEOUT);
+                eprintln!("[deskweave] startup failed, runtime stop: {outcome:?}");
+                return Self::failed(format!(
+                    "the Python runtime did not announce a listening port within {}s",
+                    STARTUP_TIMEOUT.as_secs()
+                ));
+            }
+        };
+
+        let base_url = format!("http://127.0.0.1:{port}");
+        process.base_url = base_url.clone();
 
         if let Err(err) = wait_until_healthy(&base_url, &token) {
             let outcome = process.stop_with_grace(GRACEFUL_SHUTDOWN_TIMEOUT);
@@ -262,7 +285,8 @@ fn request_shutdown(base_url: &str, token: &str) -> Result<(), String> {
     if base_url.is_empty() || token.is_empty() {
         return Err("the runtime never started".to_string());
     }
-    ureq::post(&format!("{base_url}/shutdown"))
+    no_redirect_agent()
+        .post(&format!("{base_url}/shutdown"))
         .set("Authorization", &format!("Bearer {token}"))
         .timeout(SHUTDOWN_REQUEST_TIMEOUT)
         .call()
@@ -270,13 +294,49 @@ fn request_shutdown(base_url: &str, token: &str) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
-fn free_loopback_port() -> Option<u16> {
-    // Binding to port 0 asks the OS for a free port. The listener is dropped
-    // immediately, so there is a small race between this call and the runtime
-    // binding the same port; the health check below turns that race into a
-    // visible startup error instead of a silent failure.
-    let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
-    listener.local_addr().ok().map(|addr| addr.port())
+/// An agent that never follows redirects, so the token is never forwarded.
+fn no_redirect_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().redirects(0).build()
+}
+
+/// Read the JSON handshake the runtime prints on stdout once it is listening.
+///
+/// Lines are read on a dedicated thread because the reader blocks; the port (or
+/// `None` if stdout closes first) is delivered through the channel. Any other
+/// output is forwarded to stderr so it is not lost.
+fn read_announced_port(stdout: impl Read + Send + 'static) -> Receiver<Option<u16>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut announced = false;
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if announced {
+                eprintln!("[runtime] {line}");
+                continue;
+            }
+            match parse_announced_port(&line) {
+                Some(port) => {
+                    announced = true;
+                    let _ = sender.send(Some(port));
+                }
+                None if line.trim().is_empty() => {}
+                None => eprintln!("[runtime] {line}"),
+            }
+        }
+        if !announced {
+            let _ = sender.send(None);
+        }
+    });
+    receiver
+}
+
+/// Extract the bound port from the runtime's `{"event": "ready", ...}` line.
+fn parse_announced_port(line: &str) -> Option<u16> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    if value.get("event")?.as_str()? != "ready" {
+        return None;
+    }
+    let port = value.get("port")?.as_u64()?;
+    u16::try_from(port).ok().filter(|port| *port != 0)
 }
 
 /// Resolve the interpreter that has the deskweave packages installed.
@@ -343,12 +403,25 @@ fn wait_until_healthy(base_url: &str, token: &str) -> Result<(), String> {
 }
 
 fn probe_health(base_url: &str, token: &str) -> Result<(), String> {
-    let response = ureq::get(&format!("{base_url}/health"))
+    let response = no_redirect_agent()
+        .get(&format!("{base_url}/health"))
         .set("Authorization", &format!("Bearer {token}"))
         .timeout(Duration::from_secs(2))
         .call();
     match response {
-        Ok(_) => Ok(()),
+        Ok(response) => {
+            // A 2xx is not enough: only the runtime's explicit `"state": "ok"`
+            // says it finished starting. Anything else is still starting.
+            let text = response.into_string().map_err(|err| err.to_string())?;
+            let state = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|value| value.get("state")?.as_str().map(str::to_owned));
+            match state.as_deref() {
+                Some("ok") => Ok(()),
+                Some(other) => Err(format!("runtime reported health state {other:?}")),
+                None => Err("runtime health response did not include a state".to_string()),
+            }
+        }
         Err(err) => Err(err.to_string()),
     }
 }
@@ -358,7 +431,71 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
 
-    use super::{RuntimeProcess, StopOutcome};
+    use super::{parse_announced_port, probe_health, RuntimeProcess, StopOutcome};
+
+    fn serve_once(response: impl Into<String> + Send + 'static) -> String {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let response = response.into();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback listener");
+        let address = listener.local_addr().expect("listener address");
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        format!("http://127.0.0.1:{}", address.port())
+    }
+
+    fn serve_json(body: &str) -> String {
+        serve_once(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        ))
+    }
+
+    #[test]
+    fn announced_port_is_parsed_from_the_ready_line() {
+        assert_eq!(
+            parse_announced_port(
+                r#"{"event": "ready", "host": "127.0.0.1", "port": 43127, "pid": 7}"#
+            ),
+            Some(43127)
+        );
+        assert_eq!(parse_announced_port("not json"), None);
+        assert_eq!(
+            parse_announced_port(r#"{"event": "booting", "port": 43127}"#),
+            None
+        );
+        assert_eq!(parse_announced_port(r#"{"event": "ready", "port": 0}"#), None);
+        assert_eq!(
+            parse_announced_port(r#"{"event": "ready", "port": 70000}"#),
+            None
+        );
+        assert_eq!(parse_announced_port(r#"{"event": "ready"}"#), None);
+    }
+
+    #[test]
+    fn health_probe_requires_the_ok_state() {
+        let starting = serve_json(r#"{"state":"degraded"}"#);
+        let error = probe_health(&starting, "test-token")
+            .expect_err("a non-ok state must not count as healthy");
+        assert!(error.contains("degraded"), "unexpected error: {error}");
+
+        let ready = serve_json(r#"{"state":"ok"}"#);
+        assert_eq!(probe_health(&ready, "test-token"), Ok(()));
+
+        let redirect = serve_once(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/health\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        assert!(probe_health(&redirect, "test-token").is_err());
+    }
     /// A process that is still alive when the grace period expires.
     ///
     /// The obvious `ping -n 60 127.0.0.1` is Windows-only syntax: on Unix `-n`

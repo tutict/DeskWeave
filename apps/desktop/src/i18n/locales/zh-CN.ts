@@ -311,6 +311,7 @@ const zhCN: MessageSchema = {
       unauthorized: "运行时拒绝了请求令牌。",
       method_not_allowed: "该接口不支持当前请求方法。",
       runtime_error: "运行时返回了无法解析的错误响应。",
+      runtime_redirect_refused: "运行时返回了意外的重定向，已拒绝跟随。",
       internal_error: "运行时发生内部错误。",
       preview_failed: "无法加载预览。",
       interrupted: "任务被中断，未能完成。",
