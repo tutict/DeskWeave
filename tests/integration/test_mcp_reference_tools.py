@@ -253,9 +253,7 @@ async def test_invalid_collection_parameters_are_reported_as_data(runtime: Runti
         assert payload["ok"] is False
         assert payload["error"]["code"] == "validation_error"
 
-        result = await session.call_tool(
-            "collect_reference_images", {"query": "anime", "limit": 0}
-        )
+        result = await session.call_tool("collect_reference_images", {"query": "anime", "limit": 0})
         assert result.is_error is False
         assert _payload(result)["error"]["code"] == "validation_error"
 

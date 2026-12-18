@@ -472,7 +472,10 @@ mod tests {
             parse_announced_port(r#"{"event": "booting", "port": 43127}"#),
             None
         );
-        assert_eq!(parse_announced_port(r#"{"event": "ready", "port": 0}"#), None);
+        assert_eq!(
+            parse_announced_port(r#"{"event": "ready", "port": 0}"#),
+            None
+        );
         assert_eq!(
             parse_announced_port(r#"{"event": "ready", "port": 70000}"#),
             None

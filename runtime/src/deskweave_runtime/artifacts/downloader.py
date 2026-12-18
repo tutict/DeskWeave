@@ -98,9 +98,7 @@ def _split_http_url(url: str) -> tuple[SplitResult, str, int]:
     try:
         port = parts.port
     except ValueError as exc:
-        raise UnsafeResourceError(
-            f"URL has an invalid port: {exc}", details={"url": url}
-        ) from exc
+        raise UnsafeResourceError(f"URL has an invalid port: {exc}", details={"url": url}) from exc
     if port is None:
         port = 443 if parts.scheme == "https" else 80
     return parts, host, port

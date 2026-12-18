@@ -170,9 +170,7 @@ async def test_revoke_waits_for_an_in_flight_activate_and_clears_it(
     await asyncio.wait_for(entered.wait(), timeout=5)
     revoking = asyncio.create_task(runtime.plugins.revoke("reference-metadata"))
     await asyncio.sleep(0.05)
-    assert not revoking.done(), (
-        "revoke must wait for the in-flight activate instead of racing it"
-    )
+    assert not revoking.done(), "revoke must wait for the in-flight activate instead of racing it"
 
     release.set()
     await activating

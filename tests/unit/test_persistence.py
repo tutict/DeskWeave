@@ -102,9 +102,7 @@ async def test_compare_and_set_updates_only_when_the_status_matches(tmp_path: Pa
         )
         assert (await tasks.get("t1")).status is TaskStatus.PENDING
 
-        updated = await tasks.update_if_status(
-            "t1", TaskStatus.PENDING, status=TaskStatus.RUNNING
-        )
+        updated = await tasks.update_if_status("t1", TaskStatus.PENDING, status=TaskStatus.RUNNING)
         assert updated is not None
         assert updated.status is TaskStatus.RUNNING
 

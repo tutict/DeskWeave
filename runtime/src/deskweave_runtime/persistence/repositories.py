@@ -79,8 +79,7 @@ class WorkflowRunRepository:
     ) -> WorkflowRunRecord | None:
         """Compare-and-set status update; ``None`` if the status already moved."""
         changed = await self._db.execute_rowcount(
-            "UPDATE workflow_run SET status = ?, updated_at = ?"
-            " WHERE run_id = ? AND status = ?",
+            "UPDATE workflow_run SET status = ?, updated_at = ? WHERE run_id = ? AND status = ?",
             (status.value, utcnow_iso(), run_id, expected.value),
         )
         if not changed:

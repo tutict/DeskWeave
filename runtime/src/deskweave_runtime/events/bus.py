@@ -20,9 +20,7 @@ Handler = Callable[[Event], Awaitable[None] | None]
 class EventBus:
     """A minimal publish/subscribe bus with bounded history."""
 
-    def __init__(
-        self, *, history_size: int = 1000, logger: logging.Logger | None = None
-    ) -> None:
+    def __init__(self, *, history_size: int = 1000, logger: logging.Logger | None = None) -> None:
         self._handlers: list[Handler] = []
         self._history: deque[Event] = deque(maxlen=history_size)
         self._logger = logger or logging.getLogger("deskweave.events")

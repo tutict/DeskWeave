@@ -118,9 +118,7 @@ async def test_run_timeout_reports_adapter_timeout_and_cancels_the_task(
 
     from deskweave_contracts import AdapterTimeoutError
 
-    service = RuntimeService(
-        runtime, token="timeout-test-token", host="127.0.0.1", port=0
-    )
+    service = RuntimeService(runtime, token="timeout-test-token", host="127.0.0.1", port=0)
     service._loop = asyncio.get_running_loop()  # type: ignore[attr-defined]
     cancelled = asyncio.Event()
 
