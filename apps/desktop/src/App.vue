@@ -2,9 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import AppButton from "./components/AppButton.vue";
+import AppIcon from "./components/AppIcon.vue";
 import ErrorState from "./components/ErrorState.vue";
 import LoadingState from "./components/LoadingState.vue";
 import StatusBadge from "./components/StatusBadge.vue";
+import type { IconName } from "./components/icons";
 import { appErrorDetails, appErrorMessage } from "./i18n/errors";
 import { connectionLabel } from "./i18n/presentation";
 import { connectionSource } from "./lib/runtimeClient";
@@ -26,13 +29,13 @@ const { t } = useI18n();
  * locale, so a language switch relabels the navigation without a remount, and the
  * keys stay literal (checked at compile time) instead of being built by hand.
  */
-const tabs = computed<readonly { id: TabId; label: string }[]>(() => [
-  { id: "overview", label: t("app.tabs.overview") },
-  { id: "tasks", label: t("app.tabs.tasks") },
-  { id: "references", label: t("app.tabs.references") },
-  { id: "plugins", label: t("app.tabs.plugins") },
-  { id: "logs", label: t("app.tabs.logs") },
-  { id: "settings", label: t("app.tabs.settings") },
+const tabs = computed<readonly { id: TabId; label: string; icon: IconName }[]>(() => [
+  { id: "overview", label: t("app.tabs.overview"), icon: "overview" },
+  { id: "tasks", label: t("app.tabs.tasks"), icon: "tasks" },
+  { id: "references", label: t("app.tabs.references"), icon: "references" },
+  { id: "plugins", label: t("app.tabs.plugins"), icon: "plugins" },
+  { id: "logs", label: t("app.tabs.logs"), icon: "logs" },
+  { id: "settings", label: t("app.tabs.settings"), icon: "settings" },
 ]);
 
 /** The only tabs fed by `useRuntime`; the others load their own data on mount. */
@@ -91,6 +94,10 @@ function refreshWhenVisible(): void {
   refreshInBackground();
 }
 
+function navigate(tab: TabId): void {
+  active.value = tab;
+}
+
 watch(active, (tab) => {
   // Views remount on tab switch; re-read here so Overview and Tasks show the
   // latest runtime state instead of the snapshot taken when the app started.
@@ -120,26 +127,33 @@ onBeforeUnmount(() => {
     <header class="topbar">
       <div class="brand">
         <img class="brand__mark" :src="logoUrl" alt="" width="36" height="36" />
-        <div>
-          <h1>DeskWeave</h1>
+        <div class="brand__copy">
+          <span class="brand__name">{{ t("app.name") }}</span>
           <p class="brand__tagline">{{ t("app.tagline") }}</p>
         </div>
       </div>
       <div class="topbar__status">
-        <span class="muted">{{ t("app.runtime") }}</span>
+        <span class="topbar__label">{{ t("app.runtime") }}</span>
         <StatusBadge :status="runtimeState" />
-        <span class="muted" :title="source">{{
+        <span class="topbar__via" :title="source">{{
           t("app.via", { source: connectionLabel(source) })
         }}</span>
-        <button
-          type="button"
+        <AppButton
           class="refresh"
+          variant="secondary"
+          size="sm"
           :disabled="refreshing"
-          :aria-busy="refreshing"
+          :aria-busy="refreshing ? 'true' : 'false'"
           @click="refreshNow"
         >
-          {{ refreshing ? t("common.refreshing") : t("common.refresh") }}
-        </button>
+          <AppIcon
+            name="refresh"
+            :size="16"
+            class="refresh__icon"
+            :class="{ 'refresh__icon--spinning': refreshing }"
+          />
+          <span>{{ refreshing ? t("common.refreshing") : t("common.refresh") }}</span>
+        </AppButton>
       </div>
     </header>
 
@@ -151,9 +165,12 @@ onBeforeUnmount(() => {
           type="button"
           class="nav-item"
           :class="{ 'nav-item--active': active === tab.id }"
+          :title="tab.label"
+          :aria-current="active === tab.id ? 'page' : undefined"
           @click="active = tab.id"
         >
-          {{ tab.label }}
+          <AppIcon :name="tab.icon" :size="20" class="nav-item__icon" />
+          <span class="nav-item__label">{{ tab.label }}</span>
         </button>
       </nav>
 
@@ -169,7 +186,12 @@ onBeforeUnmount(() => {
         />
         <template v-else>
           <OverviewView v-if="active === 'overview'" :health="health" :adapters="adapters" />
-          <TasksView v-else-if="active === 'tasks'" :tasks="tasks" />
+          <TasksView
+            v-else-if="active === 'tasks'"
+            :tasks="tasks"
+            :refreshing="refreshing"
+            @navigate="navigate"
+          />
           <ReferencesView v-else-if="active === 'references'" />
           <PluginsView v-else-if="active === 'plugins'" />
           <LogsView v-else-if="active === 'logs'" />
@@ -183,91 +205,207 @@ onBeforeUnmount(() => {
 .shell {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.5rem;
+  gap: var(--dw-space-4);
+  flex: none;
+  padding: var(--dw-space-3) var(--dw-space-6);
   border-bottom: 1px solid var(--dw-border);
   background: var(--dw-surface);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--dw-space-3);
+  min-width: 0;
 }
 .brand__mark {
   display: block;
   flex: 0 0 auto;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 32px;
+  height: 32px;
 }
-.brand h1 {
-  margin: 0;
-  font-size: 1.05rem;
+.brand__copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.brand__name {
+  font-size: var(--dw-text-md);
+  font-weight: 600;
+  line-height: var(--dw-leading-tight);
+  letter-spacing: -0.01em;
+  color: var(--dw-text);
 }
 .brand__tagline {
   margin: 0;
   color: var(--dw-muted);
-  font-size: 0.75rem;
+  font-size: var(--dw-text-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .topbar__status {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  font-size: 0.8rem;
+  gap: var(--dw-space-2);
+  min-width: 0;
+  font-size: var(--dw-text-sm);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
-.refresh {
-  border: 1px solid var(--dw-border);
-  background: transparent;
-  color: var(--dw-text);
-  padding: 0.35rem 0.9rem;
-  border-radius: 0.375rem;
-  cursor: pointer;
+.topbar__label {
+  color: var(--dw-muted);
+  font-size: var(--dw-text-xs);
 }
-.refresh:disabled {
-  opacity: 0.5;
-  cursor: progress;
+.topbar__via {
+  color: var(--dw-muted);
+  font-size: var(--dw-text-xs);
+  white-space: nowrap;
+}
+.refresh__icon--spinning {
+  animation: refresh-spin 1s linear infinite;
+}
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .body {
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 216px minmax(0, 1fr);
   flex: 1;
+  min-height: 0;
 }
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 1rem;
+  gap: var(--dw-space-1);
+  padding: var(--dw-space-3);
   border-right: 1px solid var(--dw-border);
+  background: var(--dw-surface);
+  overflow-y: auto;
 }
 .nav-item {
-  text-align: left;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-3);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--dw-space-3);
   border: none;
+  border-radius: var(--dw-radius-md);
   background: transparent;
   color: var(--dw-muted);
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.375rem;
+  font: inherit;
+  font-size: var(--dw-text-base);
+  text-align: left;
   cursor: pointer;
-  font-size: 0.9rem;
+  transition:
+    background-color var(--dw-duration-fast) var(--dw-ease),
+    color var(--dw-duration-fast) var(--dw-ease);
 }
 .nav-item:hover {
-  background: var(--dw-surface);
+  background: var(--dw-surface-hover);
   color: var(--dw-text);
 }
+.nav-item:focus-visible {
+  outline: none;
+  box-shadow: var(--dw-focus-ring);
+}
 .nav-item--active {
-  background: var(--dw-surface);
+  background: var(--dw-surface-raised);
   color: var(--dw-text);
   font-weight: 600;
 }
+.nav-item--active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: var(--dw-radius-pill);
+  background: var(--dw-accent);
+}
+.nav-item--active .nav-item__icon {
+  color: var(--dw-accent-text);
+}
+.nav-item__icon {
+  flex: none;
+  color: var(--dw-muted);
+}
+.nav-item:hover .nav-item__icon {
+  color: var(--dw-text);
+}
+.nav-item--active:hover .nav-item__icon {
+  color: var(--dw-accent-text);
+}
 .content {
-  padding: 1.5rem;
+  min-width: 0;
+  padding: var(--dw-space-6) var(--dw-space-8);
   overflow: auto;
 }
-.muted {
-  color: var(--dw-muted);
+.content > * {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  animation: page-in var(--dw-duration-base) var(--dw-ease);
+}
+.content > .tasks-page {
+  max-width: 1360px;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 1120px) {
+  .content {
+    padding: var(--dw-space-5);
+  }
+}
+@media (max-width: 920px) {
+  .topbar {
+    padding: var(--dw-space-3) var(--dw-space-4);
+    flex-wrap: wrap;
+  }
+  .body {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .sidebar {
+    padding: var(--dw-space-3) var(--dw-space-2);
+    align-items: center;
+  }
+  .nav-item {
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .nav-item__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .content {
+    padding: var(--dw-space-4);
+  }
 }
 </style>

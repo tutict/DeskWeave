@@ -2,9 +2,12 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
-import ErrorState from "../components/ErrorState.vue";
+import AppButton from "../components/AppButton.vue";
 import EmptyState from "../components/EmptyState.vue";
+import ErrorState from "../components/ErrorState.vue";
 import LoadingState from "../components/LoadingState.vue";
+import NoticeBanner from "../components/NoticeBanner.vue";
+import PageHeader from "../components/PageHeader.vue";
 import TechnicalDetails from "../components/TechnicalDetails.vue";
 import { appErrorDetails, appErrorMessage, toAppError, type AppError } from "../i18n/errors";
 import { pluginStateLabel } from "../i18n";
@@ -127,32 +130,29 @@ const hasPlugins = computed(() => plugins.value.length > 0);
 </script>
 
 <template>
-  <section class="plugins">
-    <header class="intro">
-      <h2>{{ t("plugins.title") }}</h2>
-      <p>{{ t("plugins.description") }}</p>
-    </header>
+  <section class="page plugins-page">
+    <PageHeader :title="t('plugins.title')" :description="t('plugins.description')" />
 
     <div class="import">
       <div class="import__copy">
         <strong>{{ t("plugins.importLabel") }}</strong>
         <span>{{ t("plugins.importPlaceholder") }}</span>
       </div>
-      <button
-        type="button"
-        class="primary"
-        :disabled="busy === 'import' || !desktopAvailable"
+      <AppButton
+        variant="primary"
+        :loading="busy === 'import'"
+        :disabled="!desktopAvailable"
         @click="importSelected"
       >
         {{ busy === "import" ? t("plugins.importing") : t("plugins.chooseFolder") }}
-      </button>
-      <p v-if="!desktopAvailable" class="muted">{{ t("plugins.desktopOnly") }}</p>
+      </AppButton>
+      <p v-if="!desktopAvailable" class="muted import__note">{{ t("plugins.desktopOnly") }}</p>
     </div>
 
-    <div v-if="error && state !== 'error'" class="error" role="alert">
+    <NoticeBanner v-if="error && state !== 'error'" tone="error" class="error" role="alert">
       <span>{{ appErrorMessage(error) }}</span>
       <TechnicalDetails :detail="appErrorDetails(error)" />
-    </div>
+    </NoticeBanner>
     <LoadingState v-if="state === 'loading'" :message="t('plugins.loading')" />
     <ErrorState
       v-else-if="state === 'error'"
@@ -164,12 +164,14 @@ const hasPlugins = computed(() => plugins.value.length > 0);
       v-else-if="!hasPlugins"
       :title="t('plugins.emptyTitle')"
       :description="t('plugins.emptyDescription')"
+      icon="plugins"
+      :heading-level="2"
     />
 
     <div v-else class="list">
       <article v-for="plugin in plugins" :key="plugin.plugin_id" class="plugin">
         <header class="plugin__header">
-          <div>
+          <div class="plugin__identity">
             <h3>{{ plugin.name }}</h3>
             <p class="muted">{{ plugin.description }}</p>
           </div>
@@ -179,19 +181,21 @@ const hasPlugins = computed(() => plugins.value.length > 0);
         <dl class="facts">
           <div>
             <dt>{{ t("plugins.id") }}</dt>
-            <dd class="mono">{{ plugin.plugin_id }}</dd>
+            <dd class="dw-mono">{{ plugin.plugin_id }}</dd>
           </div>
           <div>
             <dt>{{ t("plugins.version") }}</dt>
-            <dd class="mono">{{ plugin.version }}</dd>
+            <dd class="dw-mono">{{ plugin.version }}</dd>
           </div>
           <div>
             <dt>{{ t("plugins.hash") }}</dt>
-            <dd class="mono">{{ plugin.sha256?.slice(0, 12) ?? "—" }}</dd>
+            <dd class="dw-mono">{{ plugin.sha256?.slice(0, 12) ?? "—" }}</dd>
           </div>
         </dl>
 
-        <p class="notice">{{ t("plugins.publisherNotice") }}</p>
+        <NoticeBanner tone="warning" class="notice">{{
+          t("plugins.publisherNotice")
+        }}</NoticeBanner>
 
         <fieldset v-if="plugin.requested_capabilities.length" class="capabilities">
           <legend>{{ t("plugins.requested") }}</legend>
@@ -208,37 +212,54 @@ const hasPlugins = computed(() => plugins.value.length > 0);
               "
               @change="toggleCapability(plugin, capability)"
             />
-            <span>
+            <span class="capability__copy">
               <strong>{{ capability }}</strong>
               <small>{{ plugin.capability_catalog[capability]?.description }}</small>
             </span>
           </label>
         </fieldset>
 
+        <p v-if="!plugin.approval_in_force" class="actions__hint">
+          {{ t("plugins.activateUnavailable") }}
+        </p>
+
         <div class="actions">
-          <button :disabled="busy === plugin.plugin_id" @click="saveApproval(plugin)">
-            {{ t("plugins.saveApproval") }}
-          </button>
-          <button
-            class="primary"
-            :disabled="busy === plugin.plugin_id || !plugin.approval_in_force"
-            @click="activate(plugin)"
-          >
-            {{ t("plugins.activate") }}
-          </button>
-          <button
-            :disabled="busy === plugin.plugin_id || !plugin.active_this_session"
-            @click="revoke(plugin)"
-          >
-            {{ t("plugins.revoke") }}
-          </button>
-          <button
-            class="danger"
-            :disabled="busy === plugin.plugin_id || plugin.active_this_session"
-            @click="uninstall(plugin)"
-          >
-            {{ t("plugins.uninstall") }}
-          </button>
+          <div class="actions__secondary">
+            <AppButton
+              size="sm"
+              :disabled="busy === plugin.plugin_id"
+              @click="saveApproval(plugin)"
+            >
+              {{ t("plugins.saveApproval") }}
+            </AppButton>
+            <AppButton
+              size="sm"
+              :disabled="busy === plugin.plugin_id || !plugin.active_this_session"
+              @click="revoke(plugin)"
+            >
+              {{ t("plugins.revoke") }}
+            </AppButton>
+          </div>
+          <div class="actions__primary">
+            <AppButton
+              variant="primary"
+              size="sm"
+              :disabled="busy === plugin.plugin_id || !plugin.approval_in_force"
+              @click="activate(plugin)"
+            >
+              {{ t("plugins.activate") }}
+            </AppButton>
+            <span class="actions__divider" aria-hidden="true"></span>
+            <AppButton
+              variant="danger"
+              size="sm"
+              class="danger"
+              :disabled="busy === plugin.plugin_id || plugin.active_this_session"
+              @click="uninstall(plugin)"
+            >
+              {{ t("plugins.uninstall") }}
+            </AppButton>
+          </div>
         </div>
       </article>
     </div>
@@ -246,154 +267,171 @@ const hasPlugins = computed(() => plugins.value.length > 0);
 </template>
 
 <style scoped>
-.plugins {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-.intro h2 {
-  margin: 0 0 0.35rem;
-  font-size: 1.1rem;
-}
-.intro p {
-  margin: 0;
-  color: var(--dw-muted);
-  max-width: 70ch;
+.plugins-page {
+  display: grid;
+  gap: var(--dw-space-5);
 }
 .import {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: var(--dw-space-4);
   flex-wrap: wrap;
-  padding: 0.9rem;
+  padding: var(--dw-space-4) var(--dw-space-5);
   border: 1px solid var(--dw-border);
-  border-radius: 0.5rem;
+  border-radius: var(--dw-radius-lg);
   background: var(--dw-surface);
+  box-shadow: var(--dw-shadow-sm);
 }
 .import__copy {
   display: grid;
   flex: 1 1 20rem;
-  gap: 0.25rem;
+  gap: 2px;
+  min-width: 0;
+}
+.import__copy strong {
+  font-size: var(--dw-text-base);
+  font-weight: 600;
 }
 .import__copy span,
-.import > p {
+.import__note {
   color: var(--dw-muted);
-  font-size: 0.8rem;
+  font-size: var(--dw-text-sm);
 }
-.import > p {
+.import__note {
   flex-basis: 100%;
   margin: 0;
 }
-button {
-  border: 1px solid var(--dw-border);
-  border-radius: 0.375rem;
-  background: transparent;
-  color: var(--dw-text);
-  padding: 0.5rem 0.8rem;
-  cursor: pointer;
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.primary {
-  background: var(--dw-accent);
-  border-color: var(--dw-accent);
-  color: white;
-}
-.danger {
-  color: var(--dw-danger);
-  border-color: var(--dw-danger);
-}
-.error {
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--dw-danger);
-  border-radius: 0.375rem;
-  color: var(--dw-danger);
-  background: color-mix(in srgb, var(--dw-danger) 8%, transparent);
-}
 .list {
   display: grid;
-  gap: 0.9rem;
+  gap: var(--dw-space-4);
 }
 .plugin {
-  padding: 1rem;
+  padding: var(--dw-space-5) var(--dw-space-6);
   border: 1px solid var(--dw-border);
-  border-radius: 0.5rem;
+  border-radius: var(--dw-radius-lg);
   background: var(--dw-surface);
+  box-shadow: var(--dw-shadow-sm);
 }
 .plugin__header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--dw-space-4);
+}
+.plugin__identity {
+  min-width: 0;
 }
 .plugin h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--dw-text-md);
+  font-weight: 600;
+  line-height: var(--dw-leading-tight);
+  letter-spacing: -0.01em;
 }
-.muted {
-  margin: 0.25rem 0 0;
+.plugin__identity .muted {
+  margin: var(--dw-space-1) 0 0;
   color: var(--dw-muted);
+  font-size: var(--dw-text-sm);
 }
 .state {
-  padding: 0.15rem 0.5rem;
+  flex: none;
+  padding: 2px 9px;
   border: 1px solid var(--dw-border);
-  border-radius: 999px;
+  border-radius: var(--dw-radius-pill);
+  background: var(--dw-surface-raised);
   color: var(--dw-muted);
-  font-size: 0.75rem;
+  font-size: var(--dw-text-xs);
+  font-weight: 600;
+  white-space: nowrap;
 }
 .facts {
   display: flex;
-  gap: 1.1rem;
+  gap: var(--dw-space-5);
   flex-wrap: wrap;
-  margin: 0.9rem 0;
+  margin: var(--dw-space-4) 0;
+  padding: var(--dw-space-3) var(--dw-space-4);
+  border: 1px solid var(--dw-border);
+  border-radius: var(--dw-radius-md);
+  background: var(--dw-surface-raised);
 }
 .facts dt {
   color: var(--dw-muted);
-  font-size: 0.7rem;
-  text-transform: uppercase;
+  font-size: var(--dw-text-xs);
+  letter-spacing: 0.04em;
 }
 .facts dd {
-  margin: 0.2rem 0 0;
-}
-.mono {
-  font-family: var(--dw-mono);
-  font-size: 0.78rem;
+  margin: var(--dw-space-1) 0 0;
+  font-size: var(--dw-text-sm);
 }
 .notice {
-  margin: 0;
-  color: var(--dw-warn);
-  font-size: 0.8rem;
+  margin-bottom: var(--dw-space-4);
 }
 .capabilities {
   display: grid;
-  gap: 0.5rem;
-  margin: 0.9rem 0;
-  padding: 0.7rem;
+  gap: var(--dw-space-2);
+  margin: 0 0 var(--dw-space-4);
+  padding: var(--dw-space-3) var(--dw-space-4);
   border: 1px solid var(--dw-border);
+  border-radius: var(--dw-radius-md);
 }
 .capabilities legend {
-  padding: 0 0.3rem;
+  padding: 0 var(--dw-space-1);
   color: var(--dw-muted);
-  font-size: 0.75rem;
-  text-transform: uppercase;
+  font-size: var(--dw-text-xs);
+  letter-spacing: 0.04em;
 }
 .capability {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--dw-space-2);
   align-items: flex-start;
+  cursor: pointer;
 }
-.capability span {
+.capability input {
+  margin-top: 3px;
+  accent-color: var(--dw-accent);
+}
+.capability__copy {
   display: grid;
-  gap: 0.15rem;
+  gap: 2px;
+  font-size: var(--dw-text-sm);
 }
-.capability small {
+.capability__copy small {
   color: var(--dw-muted);
+  font-size: var(--dw-text-xs);
+}
+.actions__hint {
+  margin: 0 0 var(--dw-space-2);
+  color: var(--dw-muted);
+  font-size: var(--dw-text-xs);
 }
 .actions {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--dw-space-3);
   flex-wrap: wrap;
+  padding-top: var(--dw-space-4);
+  border-top: 1px solid var(--dw-border);
+}
+.actions__secondary {
+  display: flex;
+  gap: var(--dw-space-2);
+  flex-wrap: wrap;
+}
+.actions__primary {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-2);
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.actions__divider {
+  width: 1px;
+  height: 20px;
+  background: var(--dw-border-strong);
+}
+@media (max-width: 920px) {
+  .actions__primary {
+    margin-left: 0;
+  }
 }
 </style>

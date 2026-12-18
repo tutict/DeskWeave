@@ -1,16 +1,4 @@
-:root {
-  --dw-bg: #0f1117;
-  --dw-surface: #171a23;
-  --dw-border: #262b38;
-  --dw-text: #e6e8ee;
-  --dw-muted: #8b93a7;
-  --dw-accent: #4f46e5;
-  --dw-ok: #34d399;
-  --dw-warn: #fbbf24;
-  --dw-danger: #f87171;
-  --dw-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  color-scheme: dark;
-}
+@import "./styles/tokens.css";
 
 * {
   box-sizing: border-box;
@@ -26,12 +14,45 @@ body {
   margin: 0;
   background: var(--dw-bg);
   color: var(--dw-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
+  font-family: var(--dw-font-sans);
+  font-size: var(--dw-text-base);
+  line-height: var(--dw-leading-base);
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--dw-focus-ring);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--dw-accent) 38%, transparent);
+}
+
+.dw-mono {
+  font-family: var(--dw-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

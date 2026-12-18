@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
+import AppButton from "./AppButton.vue";
+import NoticeBanner from "./NoticeBanner.vue";
 import TechnicalDetails from "./TechnicalDetails.vue";
 
 defineProps<{ title?: string; message: string; detail?: string | null }>();
@@ -11,37 +13,33 @@ const { t } = useI18n();
 
 <template>
   <div class="state state--error" role="alert">
-    <h3>{{ title ?? t("common.somethingWentWrong") }}</h3>
-    <p>{{ message }}</p>
-    <TechnicalDetails :detail="detail" />
-    <button type="button" @click="$emit('retry')">{{ t("common.retry") }}</button>
+    <NoticeBanner tone="error">
+      <h3 class="state__title">{{ title ?? t("common.somethingWentWrong") }}</h3>
+      <p class="state__message">{{ message }}</p>
+      <TechnicalDetails :detail="detail" />
+      <template #actions>
+        <AppButton variant="danger" size="sm" @click="$emit('retry')">{{
+          t("common.retry")
+        }}</AppButton>
+      </template>
+    </NoticeBanner>
   </div>
 </template>
 
 <style scoped>
 .state {
-  padding: 1.5rem;
-  border: 1px solid var(--dw-danger);
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--dw-danger) 8%, transparent);
+  max-width: 720px;
 }
-.state h3 {
-  margin: 0 0 0.5rem;
-  color: var(--dw-danger);
+.state__title {
+  margin: 0 0 var(--dw-space-1);
+  font-size: var(--dw-text-md);
+  font-weight: 600;
+  line-height: var(--dw-leading-tight);
+  color: inherit;
 }
-.state p {
-  margin: 0 0 1rem;
-  color: var(--dw-muted);
-}
-button {
-  border: 1px solid var(--dw-danger);
-  background: transparent;
-  color: var(--dw-danger);
-  padding: 0.4rem 1rem;
-  border-radius: 0.375rem;
-  cursor: pointer;
-}
-button:hover {
-  background: color-mix(in srgb, var(--dw-danger) 15%, transparent);
+.state__message {
+  margin: 0;
+  font-size: var(--dw-text-sm);
+  color: inherit;
 }
 </style>

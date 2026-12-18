@@ -43,4 +43,14 @@ describe("localised task records", () => {
     expect(wrapper.text()).toContain("Storyboard shot 3");
     expect(wrapper.text()).not.toContain("参考图采集：turnarounds");
   });
+
+  it("offers a path to collecting references from the empty state", async () => {
+    setLocale("en-US", { persist: false });
+    const wrapper = mount(TasksView, { props: { tasks: [] } });
+    expect(wrapper.get("h1").text()).toBe("Workflow tasks");
+    const action = wrapper.get("button");
+    expect(action.text()).toBe("Collect reference images");
+    await action.trigger("click");
+    expect(wrapper.emitted("navigate")).toEqual([["references"]]);
+  });
 });

@@ -1,0 +1,132 @@
+/*
+ * Design tokens for DeskWeave.
+ *
+ * Single source of truth for colour, typography, spacing, radius, elevation,
+ * focus and motion. Components must consume these variables instead of raw
+ * values. Dark is the baseline; the light theme only overrides colour/elevation
+ * parameters (see docs/design/theming.md).
+ */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces & borders */
+  --dw-bg: #0e1015;
+  --dw-surface: #151922;
+  --dw-surface-raised: #1b2030;
+  --dw-surface-hover: #212739;
+  --dw-border: #262c3a;
+  --dw-border-strong: #343c4f;
+  --dw-control-border: #62718c;
+  --dw-control-border-hover: #7584a0;
+
+  /* Text */
+  --dw-text: #e8eaf0;
+  --dw-text-secondary: #b4bbcc;
+  --dw-muted: #8b93a7;
+
+  /* Brand & accent */
+  --dw-accent: #4f46e5;
+  --dw-accent-hover: #5b57e0;
+  --dw-accent-active: #4338ca;
+  --dw-accent-text: #a5b4fc;
+  --dw-accent-soft: color-mix(in srgb, var(--dw-accent) 16%, transparent);
+
+  /* Semantic */
+  --dw-ok: #34d399;
+  --dw-warn: #fbbf24;
+  --dw-danger: #f87171;
+  --dw-info: #60a5fa;
+  --dw-ok-soft: color-mix(in srgb, var(--dw-ok) 12%, transparent);
+  --dw-warn-soft: color-mix(in srgb, var(--dw-warn) 12%, transparent);
+  --dw-danger-soft: color-mix(in srgb, var(--dw-danger) 12%, transparent);
+  --dw-info-soft: color-mix(in srgb, var(--dw-info) 12%, transparent);
+
+  /* Disabled (independent tokens keep text readable) */
+  --dw-disabled-bg: #262c3a;
+  --dw-disabled-text: #8b93a7;
+
+  /* Text on accent fills (primary buttons): 6.29:1 against --dw-accent */
+  --dw-on-accent: #ffffff;
+
+  /* Typography */
+  --dw-font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --dw-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --dw-text-xs: 0.75rem;
+  --dw-text-sm: 0.8125rem;
+  --dw-text-base: 0.875rem;
+  --dw-text-md: 1rem;
+  --dw-text-lg: 1.25rem;
+  --dw-leading-tight: 1.35;
+  --dw-leading-base: 1.55;
+
+  /* Spacing (4/8 step) */
+  --dw-space-1: 0.25rem;
+  --dw-space-2: 0.5rem;
+  --dw-space-3: 0.75rem;
+  --dw-space-4: 1rem;
+  --dw-space-5: 1.25rem;
+  --dw-space-6: 1.5rem;
+  --dw-space-8: 2rem;
+  --dw-space-10: 2.5rem;
+
+  /* Radius */
+  --dw-radius-sm: 6px;
+  --dw-radius-md: 8px;
+  --dw-radius-lg: 12px;
+  --dw-radius-pill: 999px;
+
+  /* Elevation */
+  --dw-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --dw-shadow-md: 0 8px 24px rgb(0 0 0 / 0.35);
+
+  /* Focus & motion */
+  --dw-focus-halo: var(--dw-bg);
+  --dw-focus-ring-color: #818cf8;
+  --dw-focus-ring: 0 0 0 2px var(--dw-focus-halo), 0 0 0 4px var(--dw-focus-ring-color);
+  --dw-duration-fast: 120ms;
+  --dw-duration-base: 160ms;
+  --dw-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --dw-bg: #f4f6fa;
+  --dw-surface: #ffffff;
+  --dw-surface-raised: #f8f9fc;
+  --dw-surface-hover: #eef1f7;
+  --dw-border: #dfe4ee;
+  --dw-border-strong: #c3cbdb;
+  --dw-control-border: #7e889c;
+  --dw-control-border-hover: #68748b;
+
+  --dw-text: #111827;
+  --dw-text-secondary: #3b4559;
+  --dw-muted: #5c667a;
+
+  --dw-accent: #4f46e5;
+  --dw-accent-hover: #4338ca;
+  --dw-accent-active: #3730a3;
+  --dw-accent-text: #4338ca;
+  --dw-accent-soft: color-mix(in srgb, var(--dw-accent) 12%, transparent);
+
+  --dw-ok: #065f46;
+  --dw-warn: #92400e;
+  --dw-danger: #b91c1c;
+  --dw-info: #1d4ed8;
+  --dw-ok-soft: color-mix(in srgb, var(--dw-ok) 12%, transparent);
+  --dw-warn-soft: color-mix(in srgb, var(--dw-warn) 12%, transparent);
+  --dw-danger-soft: color-mix(in srgb, var(--dw-danger) 12%, transparent);
+  --dw-info-soft: color-mix(in srgb, var(--dw-info) 12%, transparent);
+
+  --dw-disabled-bg: #eef1f7;
+  --dw-disabled-text: #5c667a;
+
+  --dw-shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
+  --dw-shadow-md: 0 8px 24px rgb(16 24 40 / 0.12);
+
+  --dw-focus-halo: var(--dw-bg);
+  --dw-focus-ring-color: #4338ca;
+}

@@ -19,6 +19,8 @@ const enUS = {
     refreshing: "Refreshing…",
     retry: "Retry",
     clear: "Clear",
+    copy: "Copy",
+    copied: "Copied",
     loading: "Loading…",
     somethingWentWrong: "Something went wrong",
     unknownError: "unknown error",
@@ -34,6 +36,8 @@ const enUS = {
   },
 
   app: {
+    // Product name: intentionally identical in every catalog.
+    name: "DeskWeave",
     tagline: "Local-first agent desktop infrastructure",
     runtime: "runtime",
     via: "via {source}",
@@ -52,6 +56,8 @@ const enUS = {
   },
 
   overview: {
+    title: "Overview",
+    description: "Runtime health and registered adapters at a glance.",
     healthTitle: "Runtime health",
     healthMeta: "v{version} · schema {schema}",
     database: "Database",
@@ -146,8 +152,12 @@ const enUS = {
   },
 
   tasks: {
+    title: "Workflow tasks",
+    description: "Track task status and the latest update.",
+    total: "{count} task | {count} tasks",
     emptyTitle: "No workflow tasks yet",
     emptyDescription: "Your workflow tasks will appear here when you create them.",
+    emptyAction: "Collect reference images",
     referenceName: "Collect reference images: {query}",
     columnTask: "Task",
     columnStatus: "Status",
@@ -159,6 +169,9 @@ const enUS = {
     title: "Execution logs and preview",
     description:
       "Execution records and output previews will appear here. This page is still being developed.",
+    emptyTitle: "Logs and preview are still in development",
+    emptyDescription:
+      "Execution records and artifact previews will appear here in chronological order once connected.",
   },
 
   plugins: {
@@ -182,6 +195,7 @@ const enUS = {
     requested: "Requested host capabilities",
     saveApproval: "Save approval",
     activate: "Activate this session",
+    activateUnavailable: "Save approval to activate.",
     revoke: "Revoke",
     uninstall: "Uninstall",
     states: {
@@ -196,6 +210,8 @@ const enUS = {
   },
 
   settings: {
+    title: "Settings",
+    pageDescription: "Configure the interface appearance and language, and inspect the runtime.",
     runtimeTitle: "Runtime",
     runtimeDescription: "These values are reported by the local runtime and are read-only.",
     version: "Version",
@@ -205,6 +221,15 @@ const enUS = {
     languageDescription:
       "Interface language. A change takes effect immediately and is remembered the next time the app starts.",
     languageLabel: "Interface language",
+    appearanceTitle: "Appearance",
+    appearanceDescription:
+      "Choose the interface palette. Changes apply immediately and are remembered.",
+    themeLabel: "Theme",
+    themeGroupLabel: "Appearance theme",
+    themeSystem: "System",
+    themeLight: "Light",
+    themeDark: "Dark",
+    themeSystemHint: "Following system ({theme})",
   },
 
   references: {
@@ -222,6 +247,7 @@ const enUS = {
     emptyTitle: "No reference tasks yet",
     emptyDescription:
       "Start a collection above. Candidates appear here for review before anything is sent to Blender.",
+    emptyAction: "Start a search",
     candidateCount: "{count} candidate | {count} candidates",
     updatedAt: "updated {timestamp}",
     collecting: "Collecting and downloading candidates…",
@@ -309,6 +335,8 @@ const enUS = {
       not_implemented: "This feature is not implemented yet.",
       artifact_open_failed: "The operating system could not open or reveal the file.",
       unauthorized: "The runtime rejected the request token.",
+      method_not_allowed: "The runtime does not accept this request method on that endpoint.",
+      runtime_error: "The runtime returned an error response that could not be parsed.",
       internal_error: "The runtime hit an internal error.",
       preview_failed: "The preview could not be loaded.",
       interrupted: "The task was interrupted and did not finish.",

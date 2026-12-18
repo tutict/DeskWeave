@@ -60,6 +60,21 @@ describe("appErrorMessage", () => {
     expect(message).not.toContain("The task cannot be changed");
   });
 
+  it("maps bridge-synthesised and method errors to localised summaries instead of unknown codes", () => {
+    for (const code of ["runtime_error", "method_not_allowed"]) {
+      const error = toAppError(new RuntimeApiError({ code, message: "raw diagnostic" }, 500));
+      expect(appErrorMessage(error)).not.toContain(code);
+      expect(appErrorMessage(error)).not.toContain("raw diagnostic");
+    }
+    setLocale("zh-CN", { persist: false });
+    expect(
+      appErrorMessage(toAppError(new RuntimeApiError({ code: "runtime_error", message: "" }))),
+    ).toBe("运行时返回了无法解析的错误响应。");
+    expect(
+      appErrorMessage(toAppError(new RuntimeApiError({ code: "method_not_allowed", message: "" }))),
+    ).toBe("该接口不支持当前请求方法。");
+  });
+
   it("names an unknown code instead of inventing an explanation", () => {
     const message = appErrorMessage(
       toAppError(new RuntimeApiError({ code: "some_new_code", message: "nope" })),

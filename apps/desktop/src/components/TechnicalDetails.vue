@@ -14,22 +14,32 @@ const { t } = useI18n();
 
 <style scoped>
 .diagnostic {
-  margin-top: 0.35rem;
-  color: var(--dw-muted);
-  font-size: 0.75rem;
+  margin-top: var(--dw-space-1);
+  color: inherit;
+  font-size: var(--dw-text-xs);
+  opacity: 0.88;
 }
 summary {
   cursor: pointer;
+  width: fit-content;
+  border-radius: var(--dw-radius-sm);
 }
 summary:focus-visible {
-  outline: 2px solid var(--dw-accent);
-  outline-offset: 3px;
+  outline: none;
+  box-shadow: var(--dw-focus-ring);
+}
+summary:hover {
+  color: var(--dw-text);
 }
 pre {
-  margin: 0.5rem 0;
+  margin: var(--dw-space-2) 0 0;
+  padding: var(--dw-space-2) var(--dw-space-3);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: var(--dw-radius-sm);
+  background: color-mix(in srgb, currentColor 6%, transparent);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: inherit;
-  font-family: var(--dw-mono);
+  font-family: var(--dw-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 </style>

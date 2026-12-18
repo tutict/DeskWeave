@@ -54,7 +54,7 @@
 
 | 优先级 | 主题 | 核心动作 | 影响面 | 风险 |
 | --- | --- | --- | --- | --- |
-| **P0** | 设计令牌 + 可访问性底座 | 补全令牌体系、全局焦点环、对比度修正、`prefers-reduced-motion` | `style.css`、各视图少量替换 | 低（只增令牌与基础样式） |
+| **P0** | 设计令牌 + 双主题 + 可访问性底座 | 补全暗/亮两套令牌与切换机制（`theming.md`）、全局焦点环、对比度修正、`prefers-reduced-motion` | `tokens.css`、`theme.ts`、`SettingsView.vue`、各视图少量替换 | 低（只增令牌与基础样式 + 独立主题模块） |
 | **P1** | 信息层级与页面骨架 | `PageHeader`、统一排版角色与间距节奏、重排任务表 / 概览 / 卡片层级 | `App.vue`、6 个视图 | 中（模板结构调整，需保留测试钩子） |
 | **P2** | 组件状态与交互反馈 | 统一按钮/输入/徽标/横幅/空态规范与状态，补齐悬停/按下/聚焦/加载/错误反馈 | 视图与共享组件 | 中（行为不变，只改表现与反馈） |
 | **P3** | 打磨与自适应 | 响应式断点、图标体系、动效细节、技术文本排版、视觉回归基线 | 全局与全部视图 | 低 |
@@ -67,27 +67,30 @@
 
 **改进措施**
 
-1. **新增 `apps/desktop/src/styles/tokens.css`**（在 `style.css` 顶部 import），令牌建议值：
+1. **新增 `apps/desktop/src/styles/tokens.css`**（在 `style.css` 顶部 import）。**双主题（暗色 / 亮色）完整配色、对比度实测、组件状态、图标与切换入口见 [`theming.md`](./theming.md)**；下方为暗色基准令牌摘要：
 
    ```css
-   :root {
-     /* 表面与边框：更中性的蓝灰，拉开 3 级层次 */
+   :root,
+   :root[data-theme="dark"] {
+     /* 表面与边框：更中性的蓝灰，拉开 4 级层次 */
      --dw-bg: #0e1015;
      --dw-surface: #151922;
      --dw-surface-raised: #1b2030;
      --dw-surface-hover: #212739;
-     --dw-border: #262c3a;
+     --dw-border: #262c3a;            /* 装饰细线 */
      --dw-border-strong: #343c4f;
+     --dw-control-border: #62718c;    /* 表单控件边界 ≥3:1 */
+     --dw-control-border-hover: #7584a0;
 
      /* 文本：全部满足 AA（在 --dw-surface 上 ≥ 4.5:1） */
      --dw-text: #e8eaf0;            /* 14.6:1 */
      --dw-text-secondary: #b4bbcc;  /* 9.1:1 */
-     --dw-muted: #8b93a7;           /* 5.7:1 */
-     --dw-faint: #8b93a7;           /* 只用占位符，不再调低 */
+     --dw-muted: #8b93a7;           /* 5.7:1，占位符也用它 */
 
      /* 品牌与强调：填充用 accent，文字/链接只用 accent-text */
      --dw-accent: #4f46e5;          /* 白字对比 6.29:1 */
      --dw-accent-hover: #5b57e0;    /* 白字对比 5.41:1 */
+     --dw-accent-active: #4338ca;
      --dw-accent-text: #a5b4fc;     /* 在 surface 上 8.8:1，替换原 2.76:1 的用法 */
      --dw-accent-soft: color-mix(in srgb, var(--dw-accent) 16%, transparent);
 
@@ -100,6 +103,10 @@
      --dw-warn-soft: color-mix(in srgb, var(--dw-warn) 12%, transparent);
      --dw-danger-soft: color-mix(in srgb, var(--dw-danger) 12%, transparent);
      --dw-info-soft: color-mix(in srgb, var(--dw-info) 12%, transparent);
+
+     /* 禁用态独立令牌（不靠整体 opacity，保持文字可读） */
+     --dw-disabled-bg: #262c3a;
+     --dw-disabled-text: #8b93a7;
 
      /* 字体与排版角色（6 级封顶） */
      --dw-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC",
@@ -128,11 +135,15 @@
      --dw-radius-md: 8px;
      --dw-radius-lg: 12px;
      --dw-radius-pill: 999px;
-     --dw-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+     --dw-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.30);
      --dw-shadow-md: 0 8px 24px rgb(0 0 0 / 0.35);
 
+     /* 亮色覆写块（:root[data-theme="light"]）与切换机制见 theming.md */
+
      /* 焦点环 / 动效 */
-     --dw-focus-ring: 0 0 0 2px var(--dw-bg), 0 0 0 4px var(--dw-accent);
+     --dw-focus-halo: var(--dw-bg);
+     --dw-focus-ring-color: #818cf8;
+     --dw-focus-ring: 0 0 0 2px var(--dw-focus-halo), 0 0 0 4px var(--dw-focus-ring-color);
      --dw-duration-fast: 120ms;
      --dw-duration-base: 160ms;
      --dw-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -199,7 +210,7 @@
    - 状态：`hover`（背景 `--dw-accent-hover` / `surface-hover`）、`active`（亮度 −6% 或 `translateY(0.5px)`）、`disabled`（`opacity:.45; cursor:not-allowed`，保留可读文字，不用 `cursor:progress`）、`loading`（`aria-busy="true"` + 内联 `AppSpinner` + 文案变「处理中…」，宽度不跳动：`min-width` 固定或保留原文字宽度）。
    - 替换 `App.vue .refresh`（改为 `secondary`/`ghost` + 旋转刷新图标，保留现状「刷新中… + aria-busy」）、`ErrorState` 重试、`ReferencesView` 的 `.primary/.secondary/.link`、`PluginsView` 的四个按钮。
 2. **表单控件规范**：
-   - 输入框/下拉 36px 高、`--dw-bg` 底、`border`、`radius-md`，悬停 `--dw-border-strong`，聚焦焦点环；占位符用 `--dw-faint`。
+   - 输入框/下拉 36px 高、`--dw-bg` 底、`--dw-control-border` 边界、`radius-md`，悬停 `--dw-control-border-hover`，聚焦焦点环；占位符用 `--dw-muted`。
    - `input[aria-invalid="true"]`：边框转 `--dw-danger` + 柔和外环；错误文案前加警示图标，保留 `role="alert"` 与现有文案；标签去掉小号全大写（保留 0.04em 字距做 12px 中文微增，英文可用 `text-transform` 但仅在 `lang=en`）。
    - 数字输入固定宽度、`inputmode="numeric"`；搜索框内加搜索图标（absolute 定位，不改变现有 `input[type='search']` 选择器）。
 3. **状态徽标升级**（`StatusBadge.vue`，**保持 `data-status` 与本地化文案不变**）：
@@ -237,7 +248,7 @@
 
 | 阶段 | 主要文件 | 迁移动作 |
 | --- | --- | --- |
-| P0 | 新增 `src/styles/tokens.css`；改 `src/style.css`、`LoadingState.vue`、`ReferenceCard.vue`、`OverviewView.vue`（`.card__link` 类链接）、`ReferencesView.vue`（`.link`） | 引入令牌；全局焦点/降级动效；替换 accent 文本色；合并 spinner |
+| P0 | 新增 `src/styles/tokens.css`（暗/亮令牌）、`public/theme-init.js`、`src/lib/theme.ts` + `theme.test.ts`；改 `index.html`、`src/style.css`、`LoadingState.vue`、`ReferenceCard.vue`、`OverviewView.vue`（`.card__link` 类链接）、`ReferencesView.vue`（`.link`）、`SettingsView.vue`（外观卡片 + 分段控件） | 引入双主题令牌与首帧无闪切换；全局焦点/降级动效；替换 accent 文本色；合并 spinner |
 | P1 | 新增 `src/components/PageHeader.vue`；改 `App.vue`、`TasksView.vue`、`OverviewView.vue`、`ReferencesView.vue`、`PluginsView.vue`、`SettingsView.vue`、`LogsView.vue`、`EmptyState.vue`、`AdapterList.vue` | 页面骨架、标题层级、任务表、概览与设置布局 |
 | P2 | 新增 `src/components/AppButton.vue`（或 `.dw-btn` 样式）、`NoticeBanner.vue`、`AppIcon.vue`/`AppSpinner.vue`；改 `StatusBadge.vue`、`ErrorState.vue`、`TechnicalDetails.vue`、`App.vue` | 控件状态、徽标语义色、统一提示条 |
 | P3 | 全局与视图样式表、`scripts/ui_smoke.py` 截图参数、文档/注释 | 断点、图标、动效、视觉基线 |

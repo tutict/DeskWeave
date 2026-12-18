@@ -16,6 +16,8 @@ const zhCN: MessageSchema = {
     refreshing: "刷新中…",
     retry: "重试",
     clear: "清除",
+    copy: "复制",
+    copied: "已复制",
     loading: "加载中…",
     somethingWentWrong: "出现了问题",
     unknownError: "未知错误",
@@ -31,6 +33,7 @@ const zhCN: MessageSchema = {
   },
 
   app: {
+    name: "DeskWeave",
     tagline: "本地优先的智能体桌面基础设施",
     runtime: "运行时",
     via: "经由 {source}",
@@ -49,6 +52,8 @@ const zhCN: MessageSchema = {
   },
 
   overview: {
+    title: "概览",
+    description: "运行时健康状态与已注册适配器一览。",
     healthTitle: "运行时健康状态",
     healthMeta: "v{version} · 架构版本 {schema}",
     database: "数据库",
@@ -135,8 +140,12 @@ const zhCN: MessageSchema = {
   },
 
   tasks: {
+    title: "工作流任务",
+    description: "查看任务的运行状态与最近更新时间。",
+    total: "{count} 个任务",
     emptyTitle: "还没有工作流任务",
     emptyDescription: "你创建的工作流任务会列在这里。",
+    emptyAction: "去采集参考图",
     referenceName: "参考图采集：{query}",
     columnTask: "任务",
     columnStatus: "状态",
@@ -147,6 +156,8 @@ const zhCN: MessageSchema = {
   logs: {
     title: "执行日志与预览",
     description: "这里将显示执行记录和产物预览，此页面仍在开发中。",
+    emptyTitle: "日志与预览仍在建设",
+    emptyDescription: "接入执行记录与产物预览后，会按时间顺序显示在这里。",
   },
 
   plugins: {
@@ -168,6 +179,7 @@ const zhCN: MessageSchema = {
     requested: "请求的宿主能力",
     saveApproval: "保存批准",
     activate: "在本次会话中激活",
+    activateUnavailable: "保存批准后即可激活。",
     revoke: "撤销",
     uninstall: "卸载",
     states: {
@@ -182,6 +194,8 @@ const zhCN: MessageSchema = {
   },
 
   settings: {
+    title: "设置",
+    pageDescription: "配置界面外观与语言，并查看本地运行时信息。",
     runtimeTitle: "运行时",
     runtimeDescription: "这些值由本地运行时提供，仅供查看。",
     version: "版本",
@@ -190,6 +204,14 @@ const zhCN: MessageSchema = {
     languageTitle: "语言",
     languageDescription: "界面语言。切换会立即生效，并在下次启动应用时保留。",
     languageLabel: "界面语言",
+    appearanceTitle: "外观",
+    appearanceDescription: "选择界面配色方案，切换立即生效并会自动记住。",
+    themeLabel: "主题",
+    themeGroupLabel: "外观主题",
+    themeSystem: "跟随系统",
+    themeLight: "浅色",
+    themeDark: "深色",
+    themeSystemHint: "跟随系统（当前：{theme}）",
   },
 
   references: {
@@ -207,6 +229,7 @@ const zhCN: MessageSchema = {
     emptyTitle: "还没有采集任务",
     emptyDescription:
       "在上方发起一次采集。候选项会先出现在这里供你审阅，确认后才会发送给 Blender。",
+    emptyAction: "去搜索参考图",
     candidateCount: "{count} 个候选",
     updatedAt: "更新于 {timestamp}",
     collecting: "正在采集并下载候选图…",
@@ -286,6 +309,8 @@ const zhCN: MessageSchema = {
       not_implemented: "该功能尚未实现。",
       artifact_open_failed: "操作系统无法打开或定位该文件。",
       unauthorized: "运行时拒绝了请求令牌。",
+      method_not_allowed: "该接口不支持当前请求方法。",
+      runtime_error: "运行时返回了无法解析的错误响应。",
       internal_error: "运行时发生内部错误。",
       preview_failed: "无法加载预览。",
       interrupted: "任务被中断，未能完成。",

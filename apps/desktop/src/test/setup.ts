@@ -10,10 +10,14 @@ import { config } from "@vue/test-utils";
 import { beforeEach } from "vitest";
 
 import { i18n, setLocale } from "../i18n";
+import { setThemePreference } from "../lib/theme";
 
 config.global.plugins = [i18n];
 
 beforeEach(() => {
   setLocale("en-US", { persist: false });
+  // Module-level theme state persists across tests in the same file; reset the
+  // preference without writing to storage and clear the stored copy afterwards.
+  setThemePreference("system", { persist: false });
   localStorage.clear();
 });

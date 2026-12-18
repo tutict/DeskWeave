@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
+import AppIcon from "./AppIcon.vue";
+import AppSpinner from "./AppSpinner.vue";
 import { formatBytes } from "../i18n";
 import type { ArtifactView } from "../lib/runtimeClient";
 
@@ -58,11 +60,11 @@ const sourceHref = computed(() => props.artifact.metadata.source_page ?? null);
     <div class="card__frame">
       <img v-if="preview" :src="preview" :alt="title" loading="lazy" />
       <div v-else-if="previewError" class="card__fallback">
-        <span aria-hidden="true">⚠</span>
+        <AppIcon name="alert-triangle" :size="20" class="card__fallback-icon" />
         <p :title="previewErrorDetail ?? undefined">{{ previewError }}</p>
       </div>
       <div v-else class="card__fallback card__fallback--loading">
-        <span class="spinner" aria-hidden="true"></span>
+        <AppSpinner size="md" />
         <p>{{ t("references.loadingPreview") }}</p>
       </div>
     </div>
@@ -85,7 +87,9 @@ const sourceHref = computed(() => props.artifact.metadata.source_page ?? null);
       >
     </div>
 
-    <span class="card__check" aria-hidden="true">{{ selected ? "✓" : "" }}</span>
+    <span class="card__check" aria-hidden="true">
+      <AppIcon v-if="selected" name="check" :size="16" />
+    </span>
   </button>
 </template>
 
@@ -94,31 +98,49 @@ const sourceHref = computed(() => props.artifact.metadata.source_page ?? null);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.5rem;
+  gap: var(--dw-space-2);
+  padding: var(--dw-space-2);
   text-align: left;
   border: 2px solid var(--dw-border);
-  border-radius: 0.5rem;
+  border-radius: var(--dw-radius-md);
   background: var(--dw-surface);
   color: inherit;
+  font: inherit;
   cursor: pointer;
+  transition:
+    border-color var(--dw-duration-fast) var(--dw-ease),
+    box-shadow var(--dw-duration-fast) var(--dw-ease),
+    background-color var(--dw-duration-fast) var(--dw-ease);
 }
 .card:hover:not(.card--disabled) {
-  border-color: color-mix(in srgb, var(--dw-accent) 45%, var(--dw-border));
+  border-color: var(--dw-control-border-hover);
+  box-shadow: var(--dw-shadow-sm);
+}
+.card:focus-visible {
+  outline: none;
+  box-shadow: var(--dw-focus-ring);
 }
 .card--selected {
   border-color: var(--dw-accent);
-  box-shadow: 0 0 0 1px var(--dw-accent) inset;
+  background: color-mix(in srgb, var(--dw-accent) 5%, var(--dw-surface));
+  box-shadow: 0 0 0 3px var(--dw-accent-soft);
 }
 .card--disabled {
-  opacity: 0.6;
   cursor: default;
+  border-color: var(--dw-border);
+}
+.card--disabled.card--selected {
+  border-color: var(--dw-accent);
+}
+.card--disabled .card__frame {
+  filter: saturate(0.65);
 }
 .card__frame {
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  border-radius: 0.375rem;
+  border-radius: var(--dw-radius-sm);
   background: var(--dw-bg);
+  border: 1px solid var(--dw-border);
 }
 .card__frame img {
   width: 100%;
@@ -131,38 +153,31 @@ const sourceHref = computed(() => props.artifact.metadata.source_page ?? null);
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
+  gap: var(--dw-space-2);
   height: 100%;
-  padding: 0.5rem;
+  padding: var(--dw-space-2);
   color: var(--dw-muted);
-  font-size: 0.75rem;
+  font-size: var(--dw-text-xs);
   text-align: center;
+}
+.card__fallback-icon {
+  color: var(--dw-warn);
 }
 .card__fallback p {
   margin: 0;
 }
-.card__fallback--loading .spinner {
-  width: 1rem;
-  height: 1rem;
-  border: 2px solid var(--dw-border);
-  border-top-color: var(--dw-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .card__meta {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 2px;
+  padding: 0 var(--dw-space-1) var(--dw-space-1);
+  min-width: 0;
 }
 .card__title {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--dw-text-sm);
   font-weight: 600;
+  line-height: var(--dw-leading-tight);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -172,31 +187,40 @@ const sourceHref = computed(() => props.artifact.metadata.source_page ?? null);
   margin: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--dw-space-2);
   color: var(--dw-muted);
-  font-size: 0.72rem;
+  font-size: var(--dw-text-xs);
+  font-variant-numeric: tabular-nums;
 }
 .card__link {
-  font-size: 0.72rem;
-  color: var(--dw-accent);
+  font-size: var(--dw-text-xs);
+  color: var(--dw-accent-text);
+  width: fit-content;
+  border-radius: var(--dw-radius-sm);
+}
+.card__link:hover {
+  text-decoration: underline;
 }
 .card__check {
   position: absolute;
-  top: 0.7rem;
-  right: 0.7rem;
+  top: var(--dw-space-3);
+  right: var(--dw-space-3);
   display: grid;
   place-items: center;
-  width: 1.4rem;
-  height: 1.4rem;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: 2px solid var(--dw-border);
+  border: 2px solid var(--dw-control-border);
   background: var(--dw-surface);
-  color: white;
-  font-size: 0.8rem;
-  font-weight: 700;
+  color: var(--dw-on-accent);
+  transition:
+    background-color var(--dw-duration-fast) var(--dw-ease),
+    border-color var(--dw-duration-fast) var(--dw-ease),
+    transform var(--dw-duration-fast) var(--dw-ease);
 }
 .card--selected .card__check {
   background: var(--dw-accent);
   border-color: var(--dw-accent);
+  transform: scale(1.04);
 }
 </style>
