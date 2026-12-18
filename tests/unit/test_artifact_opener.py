@@ -287,15 +287,49 @@ async def test_a_slow_open_command_resolver_does_not_block_the_event_loop(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows shell integration")
-def test_windows_association_failure_fails_fast_without_a_picker(tmp_path: Path) -> None:
+def test_windows_unassociated_file_is_refused_before_the_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No registered handler: a structured failure, never an interactive picker."""
+    from deskweave_runtime.artifacts import opener as opener_module
+
     target = tmp_path / "plane.deskweave-unassociated"
     target.write_bytes(b"x")
+
+    def unexpected_shell(*_args: object) -> None:
+        raise AssertionError("the shell must not be invoked without a registered handler")
+
+    monkeypatch.setattr(opener_module, "_windows_has_handler", lambda _extension: False)
+    monkeypatch.setattr(opener_module, "_shell_execute_windows", unexpected_shell)
 
     with pytest.raises(ArtifactOpenError) as excinfo:
         ArtifactOpener._launch_detached(LaunchPlan("open", target, None, ()))
 
     assert excinfo.value.to_info().code == "artifact_open_failed"
-    assert excinfo.value.details["os_error"] != 0
+    assert excinfo.value.details["os_error"] == 1155
+    assert excinfo.value.details["extension"] == ".deskweave-unassociated"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows shell integration")
+def test_windows_registered_file_is_handed_to_the_shell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deskweave_runtime.artifacts import opener as opener_module
+
+    target = tmp_path / "plane.associated"
+    target.write_bytes(b"x")
+    calls: list[tuple[str, str | None, str]] = []
+
+    monkeypatch.setattr(opener_module, "_windows_has_handler", lambda _extension: True)
+    monkeypatch.setattr(
+        opener_module,
+        "_shell_execute_windows",
+        lambda program, parameters, action: calls.append((program, parameters, action)),
+    )
+
+    ArtifactOpener._launch_detached(LaunchPlan("open", target, None, ()))
+
+    assert calls == [(str(target), None, "open")]
 
 
 # -- runtime wiring --------------------------------------------------------

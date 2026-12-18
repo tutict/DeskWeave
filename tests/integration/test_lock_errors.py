@@ -108,7 +108,10 @@ def test_acquire_creates_the_store_directory_and_says_so(tmp_path: Path) -> None
     try:
         assert store.parent.is_dir()
         assert lock.lock_path.is_file()
-        assert lock.lock_path.parent == store.parent
+        # The lock path is derived from the resolved store path; the raw
+        # tmp_path may use an 8.3 short name (RUNNER~1) on CI, so compare
+        # against the resolved parent instead of the literal one.
+        assert lock.lock_path.parent == store.resolve(strict=False).parent
         assert sorted(p.name for p in store.parent.iterdir()) == ["approvals.json.lock"]
     finally:
         release(lock)

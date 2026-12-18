@@ -182,11 +182,16 @@ class _SlowCapability:
     scope = PermissionScope.PLUGIN_HOST_CALL
     risk = RiskLevel.LOW
     parameters_schema: ClassVar[dict] = {"type": "object"}
-    finished_at: ClassVar[float | None] = None
+
+    def __init__(self) -> None:
+        # Per instance, not a class attribute: the timed-out worker from the
+        # previous test may still be sleeping and must not mark *this* run as
+        # finished (flaked on the slower Windows CI runners).
+        self.finished_at: float | None = None
 
     def run(self, payload):
         time.sleep(0.25)
-        _SlowCapability.finished_at = time.perf_counter()
+        self.finished_at = time.perf_counter()
         return {"late": True}
 
 
@@ -232,7 +237,6 @@ async def test_host_call_timeout_is_contained_and_audited(
 ) -> None:
     """A slow capability must not escape ``invoke`` as a ``TimeoutError``."""
     monkeypatch.setattr(runtime_module, "HOST_CALL_TIMEOUT_S", 0.05)
-    _SlowCapability.finished_at = None
     request = json.dumps({"capability": "test.slow", "payload": {}})
     path = fixtures.write_plugin(
         tmp_path,
@@ -277,7 +281,6 @@ async def test_a_blocking_capability_no_longer_holds_the_caller(
     by throwing the result away. (2) and (3) are what make it evidence.
     """
     monkeypatch.setattr(runtime_module, "HOST_CALL_TIMEOUT_S", 0.05)
-    _SlowCapability.finished_at = None
     request = json.dumps({"capability": "test.slow", "payload": {}})
     path = fixtures.write_plugin(
         tmp_path,
@@ -290,7 +293,8 @@ async def test_a_blocking_capability_no_longer_holds_the_caller(
         ),
     )
     await _grant(runtime, capability="test.slow")
-    host = _host_with(runtime, _SlowCapability())
+    slow = _SlowCapability()
+    host = _host_with(runtime, slow)
 
     started = time.perf_counter()
     result = await host.invoke(host.load(path), {})
@@ -298,7 +302,7 @@ async def test_a_blocking_capability_no_longer_holds_the_caller(
 
     assert result.ok is False
     assert elapsed < 0.2, f"the caller waited {elapsed:.3f}s; the loop was blocked"
-    assert _SlowCapability.finished_at is None, "the capability finished; wall clock proves nothing"
+    assert slow.finished_at is None, "the capability finished; wall clock proves nothing"
     call = result.host_calls[0]
     assert call.state == "timed_out"
     assert call.confirmed_stopped is False, "a timeout must never be recorded as a stop"
@@ -310,7 +314,7 @@ async def test_a_blocking_capability_no_longer_holds_the_caller(
     while host.executor.outstanding() and time.perf_counter() < deadline:
         await asyncio.sleep(0.01)
 
-    assert _SlowCapability.finished_at is not None, "the capability never ran to completion"
+    assert slow.finished_at is not None, "the capability never ran to completion"
     assert host.executor.outstanding() == 0, "the slot outlived the work"
     await host.aclose()
 

@@ -129,7 +129,9 @@ def test_nonexistent_target_resolves_without_touching_it(tmp_path: Path) -> None
 
 def test_lock_file_for_missing_database_is_beside_it(tmp_path: Path) -> None:
     target = tmp_path / "deskweave.db"
-    assert lock_path_for(target) == target.parent / "deskweave.db.lock"
+    # lock_path_for resolves first; on Windows CI tmp_path can carry an 8.3
+    # short name (RUNNER~1) that resolve() expands.
+    assert lock_path_for(target) == target.resolve(strict=False).with_name("deskweave.db.lock")
 
 
 # -- 5. lock file rules ----------------------------------------------------
